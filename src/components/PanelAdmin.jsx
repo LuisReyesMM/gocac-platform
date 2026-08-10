@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { API_BASE, authHeaders } from '../lib/api';
 
 const PanelAdmin = () => {
   const [usuarios, setUsuarios] = useState([]);
@@ -18,7 +19,7 @@ const PanelAdmin = () => {
 
   const cargarUsuarios = async () => {
     try {
-      const respuesta = await fetch('https://api-salud-backend.onrender.com/api/usuarios');
+      const respuesta = await fetch(`${API_BASE}/usuarios`, { headers: authHeaders() });
       const datos = await respuesta.json();
       setUsuarios(datos);
     } catch (error) {
@@ -29,9 +30,9 @@ const PanelAdmin = () => {
   const cambiarRol = async (usuarioId, nuevoRol) => {
     try {
       setMensaje({ texto: 'Actualizando rol...', tipo: 'info' });
-      const respuesta = await fetch('https://api-salud-backend.onrender.com/api/usuarios/rol', {
+      const respuesta = await fetch(`${API_BASE}/usuarios/rol`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ usuarioId, nuevoRol })
       });
 

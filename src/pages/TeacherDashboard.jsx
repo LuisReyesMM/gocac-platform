@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { API_BASE, authHeaders } from '../lib/api';
 
 const TeacherDashboard = () => {
   const navigate = useNavigate();
@@ -35,14 +36,14 @@ const TeacherDashboard = () => {
 
   const cargarCursos = async () => {
     try {
-      const res = await fetch('https://api-salud-backend.onrender.com/api/cursos');
+      const res = await fetch(`${API_BASE}/cursos/gestion`, { headers: authHeaders() });
       if (res.ok) setCursos(await res.json());
     } catch (error) { console.error("Error al cargar cursos:", error); }
   };
 
   const cargarCupones = async () => {
     try {
-      const res = await fetch('https://api-salud-backend.onrender.com/api/cupones');
+      const res = await fetch(`${API_BASE}/cupones`, { headers: authHeaders() });
       if (res.ok) setCupones(await res.json());
     } catch (error) { console.error("Error al cargar cupones:", error); }
   };
@@ -51,9 +52,9 @@ const TeacherDashboard = () => {
     e.preventDefault();
     setCargando(true);
     try {
-      const res = await fetch('https://api-salud-backend.onrender.com/api/cupones', {
+      const res = await fetch(`${API_BASE}/cupones`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ codigo: nuevoCupon.codigo.toUpperCase(), descuento: Number(nuevoCupon.descuento) }) 
       });
       if (res.ok) {
@@ -74,9 +75,9 @@ const TeacherDashboard = () => {
     e.preventDefault();
     setCargando(true);
     try {
-      const res = await fetch('https://api-salud-backend.onrender.com/api/cursos', {
+      const res = await fetch(`${API_BASE}/cursos`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ ...nuevoCurso, modulos: [] }) 
       });
       if (res.ok) {
@@ -127,9 +128,9 @@ const TeacherDashboard = () => {
   const guardarTemario = async () => {
     setCargando(true);
     try {
-      const res = await fetch(`https://api-salud-backend.onrender.com/api/cursos/${cursoEditando._id}`, {
+      const res = await fetch(`${API_BASE}/cursos/${cursoEditando._id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(cursoEditando)
       });
       if (res.ok) {

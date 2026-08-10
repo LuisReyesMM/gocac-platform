@@ -3,23 +3,24 @@ const { CloudinaryStorage } = require('multer-storage-cloudinary');
 const multer = require('multer');
 require('dotenv').config();
 
-// 1. Le damos las llaves a Cloudinary
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
   api_key: process.env.CLOUDINARY_API_KEY,
   api_secret: process.env.CLOUDINARY_API_SECRET
 });
 
-// 2. Configuramos la "bodega"
 const storage = new CloudinaryStorage({
-  cloudinary: cloudinary,
+  cloudinary,
   params: {
-    folder: 'gocac_preguntas', // Así se llamará la carpeta dentro de tu Cloudinary
-    allowed_formats: ['jpg', 'png', 'jpeg', 'webp'] // Solo aceptamos imágenes
-  },
+    folder: 'gocac_preguntas',
+    allowed_formats: ['jpg', 'png', 'jpeg', 'webp'],
+    resource_type: 'image'
+  }
 });
 
-// 3. Creamos al "cartero" que usaremos en las rutas
-const upload = multer({ storage: storage });
+const upload = multer({
+  storage,
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 }
+});
 
 module.exports = upload;

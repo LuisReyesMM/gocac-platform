@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import Certificado from '../components/Certificado';
+import { API_BASE, authHeaders } from '../lib/api';
 
 const Classroom = () => {
   const { id } = useParams();
@@ -25,7 +26,7 @@ const Classroom = () => {
   const [modalCertificado, setModalCertificado] = useState(false);
 
   useEffect(() => {
-    fetch(`https://gocac.store/${id}`)
+    fetch(`${API_BASE}/cursos/${id}/contenido`, { headers: authHeaders() })
       .then(respuesta => respuesta.json())
       .then(datos => {
         setCurso(datos);
@@ -52,7 +53,7 @@ const Classroom = () => {
       setRespuestasAlumno({}); 
       setBuscandoQuiz(true); // Encendemos el indicador de búsqueda
 
-      fetch(`https://gocac.store/api/quizzes/${curso._id}/${claseActiva.titulo}`)
+      fetch(`${API_BASE}/quizzes/${curso._id}/${encodeURIComponent(claseActiva.titulo)}`, { headers: authHeaders() })
         .then(res => {
           if (res.ok) return res.json();
           return null; 
@@ -85,9 +86,9 @@ const Classroom = () => {
 
   const handleCrearExamenMagico = async () => {
     try {
-      const res = await fetch('https://gocac.store/api/quizzes', {
+      const res = await fetch(`${API_BASE}/quizzes`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           cursoId: curso._id,
           claseTitulo: claseActiva.titulo,
@@ -110,7 +111,7 @@ const Classroom = () => {
 
   const cargarPreguntas = async () => {
     try {
-      const res = await fetch(`https://gocac.store/api/preguntas/curso/${id}`);
+      const res = await fetch(`${API_BASE}/preguntas/curso/${id}`, { headers: authHeaders() });
       if (res.ok) {
         const data = await res.json();
         setPreguntas(data);
@@ -133,8 +134,9 @@ const Classroom = () => {
     if (imagenAdjunta) formData.append('imagen', imagenAdjunta);
 
     try {
-      const res = await fetch('https://gocac.store/api/preguntas', {
+      const res = await fetch(`${API_BASE}/preguntas`, {
         method: 'POST',
+        headers: authHeaders(),
         body: formData
       });
       if (res.ok) {
@@ -160,10 +162,10 @@ const Classroom = () => {
     const nombreReal = localStorage.getItem('nombreUsuario') || 'Estudiante';
 
     try {
-      const res = await fetch(`https://gocac.store/api/preguntas/${preguntaId}/responder`, {
+      const res = await fetch(`${API_BASE}/preguntas/${preguntaId}/responder`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ autor: nombreReal, rol: 'alumno', textoRespuesta: texto })
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ textoRespuesta: texto })
       });
       if (res.ok) {
         setTextosRespuestas({ ...textosRespuestas, [preguntaId]: '' });
@@ -190,19 +192,20 @@ const Classroom = () => {
     }
   };
 
-  const handleCalificarExamen = () => {
-    let correctas = 0;
-    quiz.preguntas.forEach((pregunta, index) => {
-      if (respuestasAlumno[index] === pregunta.respuestaCorrectaIndex) {
-        correctas++;
-      }
-    });
-    
-    const calificacionFinal = Math.round((correctas / quiz.preguntas.length) * 100);
-    setResultadoQuiz({ correctas, total: quiz.preguntas.length, porcentaje: calificacionFinal });
+  const handleCalificarExamen = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/quizzes/${quiz._id}/calificar`, {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ respuestas: respuestasAlumno })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'No se pudo calificar');
 
-    if (calificacionFinal >= 80) {
-      handleMarcarCompletada(); 
+      setResultadoQuiz(data);
+      if (data.aprobado) handleMarcarCompletada();
+    } catch (error) {
+      console.error('Error al calificar:', error);
     }
   };
 
@@ -342,9 +345,9 @@ const Classroom = () => {
                         if (respuestasAlumno[indexPregunta] === indexOpcion) claseBoton = "border-blue-600 bg-blue-50 text-blue-800 ring-1 ring-blue-600";
                         
                         if (resultadoQuiz) {
-                          if (indexOpcion === pregunta.respuestaCorrectaIndex) {
+                          if (indexOpcion === resultadoQuiz.correctAnswers?.[indexPregunta]) {
                             claseBoton = "border-emerald-500 bg-emerald-50 text-emerald-800 font-bold ring-1 ring-emerald-500"; 
-                          } else if (respuestasAlumno[indexPregunta] === indexOpcion && indexOpcion !== pregunta.respuestaCorrectaIndex) {
+                          } else if (respuestasAlumno[indexPregunta] === indexOpcion && indexOpcion !== resultadoQuiz.correctAnswers?.[indexPregunta]) {
                             claseBoton = "border-red-400 bg-red-50 text-red-700 opacity-70"; 
                           } else {
                             claseBoton = "border-gray-100 text-gray-400 bg-gray-50 opacity-50"; 

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { API_BASE } from '../lib/api';
 
 const Login = () => {
   const [esRegistro, setEsRegistro] = useState(false);
@@ -20,8 +21,8 @@ const Login = () => {
     setMensaje({ texto: 'Iniciando conexión segura...', tipo: 'info' });
 
     const endpoint = esRegistro 
-      ? 'https://api-salud-backend.onrender.com/api/auth/register'
-      : 'https://api-salud-backend.onrender.com/api/auth/login';
+      ? `${API_BASE}/auth/register`
+      : `${API_BASE}/auth/login`;
       
     // Incluimos los nuevos campos al enviar el registro
     const datosAEnviar = esRegistro 
