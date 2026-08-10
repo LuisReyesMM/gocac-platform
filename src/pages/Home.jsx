@@ -56,7 +56,7 @@ const cursosNovedades = [
   { titulo: "Gestión de personal de Google", empresa: "Google", tipo: "Especialización", rating: "4.8", img: "https://images.unsplash.com/photo-1531482615713-2afd69097998?auto=format&fit=crop&w=400&q=80" }
 ];
 
-
+/*
 const empresas = [
   { nombre: 'Volkswagen', url: 'https://upload.wikimedia.org/wikipedia/commons/a/a1/Volkswagen_Logo_till_1995.svg' },
   { nombre: 'Samsung', url: 'https://upload.wikimedia.org/wikipedia/commons/2/24/Samsung_Logo.svg' },
@@ -64,7 +64,7 @@ const empresas = [
   { nombre: 'Vimeo', url: 'https://upload.wikimedia.org/wikipedia/commons/9/9c/Vimeo_Logo.svg' },
   { nombre: 'P&G', url: 'https://upload.wikimedia.org/wikipedia/commons/8/85/Procter_%26_Gamble_logo.svg' }
 ];
-
+*/
 const carreras = [
   { titulo: 'Analista de datos', descripcion: 'Recopila e interpreta datos para la toma de decisiones.', salario: '$173,118 MXN', vacantes: '10,683', color: 'bg-orange-100/50', emoji: '📊' },
   { titulo: 'Ingeniero de IA', descripcion: 'Construye y optimiza modelos de inteligencia artificial.', salario: '$250,000 MXN', vacantes: '5,020', color: 'bg-yellow-100/50', emoji: '🤖' },
@@ -113,10 +113,24 @@ const Home = () => {
   const queryParams = new URLSearchParams(location.search);
   const searchQuery = queryParams.get('search') || '';
 
-  const cursosFiltrados = cursos.filter(curso => 
-    curso.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
-    curso.partnerName.toLowerCase().includes(searchQuery.toLowerCase())
+  const queryNormalizada = searchQuery
+  .trim()
+  .toLowerCase();
+
+const cursosFiltrados = cursos.filter((curso) => {
+  const titulo = String(
+    curso.title || ''
+  ).toLowerCase();
+
+  const partner = String(
+    curso.partnerName || ''
+  ).toLowerCase();
+
+  return (
+    titulo.includes(queryNormalizada) ||
+    partner.includes(queryNormalizada)
   );
+});
 
   return (
     <>
