@@ -1,17 +1,21 @@
 import React from 'react';
 import { Navigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 
-const ProtectedRoute = ({ children }) => {
-  // 1. Revisamos si el usuario tiene su "Gafete VIP" (Token) en la memoria
-  // Es mucho más seguro revisar el token que solo el nombre
-  const token = localStorage.getItem('token');
+const ProtectedRoute = ({ children, roles }) => {
+  const { user, loading } = useAuth();
 
-  // 2. Si NO hay token, lo redirigimos a la página de login
-  if (!token) {
-    return <Navigate to="/login" replace />;
+  if (loading) {
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center bg-gray-50">
+        <p className="font-bold text-gray-600">Validando sesión...</p>
+      </div>
+    );
   }
 
-  // 3. Si SÍ hay token, le abrimos la puerta y le mostramos el contenido
+  if (!user) return <Navigate to="/login" replace />;
+  if (roles && !roles.includes(user.rol)) return <Navigate to="/" replace />;
+
   return children;
 };
 

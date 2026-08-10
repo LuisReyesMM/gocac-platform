@@ -3,10 +3,9 @@ const User = require('../models/User');
 
 const authenticate = async (req, res, next) => {
   try {
-    const header = req.get('Authorization') || '';
-    const [scheme, token] = header.split(' ');
+    const token = req.cookies?.gocac_session;
 
-    if (scheme !== 'Bearer' || !token) {
+    if (!token) {
       return res.status(401).json({ error: 'Autenticación requerida' });
     }
 

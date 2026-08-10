@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import Certificado from '../components/Certificado';
-import { API_BASE, authHeaders } from '../lib/api';
+import { API_BASE, authFetch } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 
 const Classroom = () => {
+  const { user } = useAuth();
   const { id } = useParams();
   const [curso, setCurso] = useState(null);
   const [claseActiva, setClaseActiva] = useState(null);
@@ -26,7 +28,7 @@ const Classroom = () => {
   const [modalCertificado, setModalCertificado] = useState(false);
 
   useEffect(() => {
-    fetch(`${API_BASE}/cursos/${id}/contenido`, { headers: authHeaders() })
+    authFetch(`${API_BASE}/cursos/${id}/contenido`)
       .then(respuesta => respuesta.json())
       .then(datos => {
         setCurso(datos);
@@ -53,7 +55,7 @@ const Classroom = () => {
       setRespuestasAlumno({}); 
       setBuscandoQuiz(true); // Encendemos el indicador de búsqueda
 
-      fetch(`${API_BASE}/quizzes/${curso._id}/${encodeURIComponent(claseActiva.titulo)}`, { headers: authHeaders() })
+      authFetch(`${API_BASE}/quizzes/${curso._id}/${encodeURIComponent(claseActiva.titulo)}`)
         .then(res => {
           if (res.ok) return res.json();
           return null; 
@@ -86,9 +88,9 @@ const Classroom = () => {
 
   const handleCrearExamenMagico = async () => {
     try {
-      const res = await fetch(`${API_BASE}/quizzes`, {
+      const res = await authFetch(`${API_BASE}/quizzes`, {
         method: 'POST',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           cursoId: curso._id,
           claseTitulo: claseActiva.titulo,
@@ -111,7 +113,7 @@ const Classroom = () => {
 
   const cargarPreguntas = async () => {
     try {
-      const res = await fetch(`${API_BASE}/preguntas/curso/${id}`, { headers: authHeaders() });
+      const res = await authFetch(`${API_BASE}/preguntas/curso/${id}`);
       if (res.ok) {
         const data = await res.json();
         setPreguntas(data);
@@ -128,15 +130,15 @@ const Classroom = () => {
 
     const formData = new FormData();
     formData.append('cursoId', curso._id);
-    const nombreReal = localStorage.getItem('nombreUsuario') || 'Estudiante'; 
+    const nombreReal = user?.nombre || 'Estudiante';
     formData.append('nombreAlumno', nombreReal);
     formData.append('texto', nuevaPregunta);
     if (imagenAdjunta) formData.append('imagen', imagenAdjunta);
 
     try {
-      const res = await fetch(`${API_BASE}/preguntas`, {
+      const res = await authFetch(`${API_BASE}/preguntas`, {
         method: 'POST',
-        headers: authHeaders(),
+        headers: {},
         body: formData
       });
       if (res.ok) {
@@ -159,12 +161,12 @@ const Classroom = () => {
   const handleEnviarRespuesta = async (preguntaId) => {
     const texto = textosRespuestas[preguntaId];
     if (!texto || !texto.trim()) return;
-    const nombreReal = localStorage.getItem('nombreUsuario') || 'Estudiante';
+    const nombreReal = user?.nombre || 'Estudiante';
 
     try {
-      const res = await fetch(`${API_BASE}/preguntas/${preguntaId}/responder`, {
+      const res = await authFetch(`${API_BASE}/preguntas/${preguntaId}/responder`, {
         method: 'POST',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ textoRespuesta: texto })
       });
       if (res.ok) {
@@ -194,9 +196,9 @@ const Classroom = () => {
 
   const handleCalificarExamen = async () => {
     try {
-      const res = await fetch(`${API_BASE}/quizzes/${quiz._id}/calificar`, {
+      const res = await authFetch(`${API_BASE}/quizzes/${quiz._id}/calificar`, {
         method: 'POST',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ respuestas: respuestasAlumno })
       });
       const data = await res.json();
@@ -259,7 +261,7 @@ const Classroom = () => {
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12"></path></svg>
             </button>
             <Certificado 
-              nombreAlumno={localStorage.getItem('nombreUsuario') || 'Estudiante'} 
+              nombreAlumno={user?.nombre || 'Estudiante'}
               nombreCurso={curso.title} 
             />
           </div>

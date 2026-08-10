@@ -1,21 +1,18 @@
 import React from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import gocacLogo from '../assets/logo.png'; 
+import { useAuth } from '../context/AuthContext';
 
 const Navbar = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  
-  // Leemos el nombre y también el ROL del usuario
-  const usuario = localStorage.getItem('nombreUsuario');
-  const rol = localStorage.getItem('rolUsuario');
+  const { user, logout } = useAuth();
+  const usuario = user?.nombre || '';
+  const rol = user?.rol || '';
 
-  const handleCerrarSesion = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('nombreUsuario');
-    localStorage.removeItem('rolUsuario');
-    localStorage.removeItem('usuarioId');
-    navigate('/'); 
+  const handleCerrarSesion = async () => {
+    await logout();
+    navigate('/');
   };
 
   const queryParams = new URLSearchParams(location.search);

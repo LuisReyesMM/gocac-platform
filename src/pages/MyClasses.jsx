@@ -1,24 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { API_BASE, authHeaders } from '../lib/api';
+import { Link } from 'react-router-dom';
+import { API_BASE, authFetch } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 
 const MyClasses = () => {
   const [misCursos, setMisCursos] = useState([]);
   const [cargando, setCargando] = useState(true);
-  const navigate = useNavigate();
-
-  const nombreUsuario = localStorage.getItem('nombreUsuario') || 'Estudiante';
-  const usuarioId = localStorage.getItem('usuarioId');
+  const { user } = useAuth();
+  const nombreUsuario = user?.nombre || 'Estudiante';
 
   useEffect(() => {
-    if (!usuarioId) {
-      navigate('/login');
-      return;
-    }
-
     const cargarMisCursos = async () => {
       try {
-        const res = await fetch(`${API_BASE}/mis-cursos`, { headers: authHeaders() });
+        const res = await authFetch(`${API_BASE}/mis-cursos`);
         if (res.ok) {
           const data = await res.json();
           setMisCursos(data);
@@ -31,7 +25,7 @@ const MyClasses = () => {
     };
 
     cargarMisCursos();
-  }, [usuarioId, navigate]);
+  }, []);
 
   if (cargando) {
     return (

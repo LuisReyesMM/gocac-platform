@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { API_BASE, authHeaders } from '../lib/api';
+import { Link } from 'react-router-dom';
+import { API_BASE, authFetch } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 
 const TeacherDashboard = () => {
-  const navigate = useNavigate();
+  const { user } = useAuth();
   const [cursos, setCursos] = useState([]);
   const [cupones, setCupones] = useState([]);
   const [vistaActual, setVistaActual] = useState('lista'); 
@@ -13,21 +14,15 @@ const TeacherDashboard = () => {
 
   // Agregamos image, price y type para que la tarjeta del curso se vea perfecta
   const [nuevoCurso, setNuevoCurso] = useState({
-    title: '', description: '', category: '', image: '', price: '', type: 'Curso Online', partnerName: localStorage.getItem('nombreUsuario') || 'Instructor GOCAC'
+    title: '', description: '', category: '', image: '', price: '', type: 'Curso Online', partnerName: user?.nombre || 'Instructor GOCAC'
   });
 
   const [nuevoCupon, setNuevoCupon] = useState({ codigo: '', descuento: '' });
 
   useEffect(() => {
-    // Candado de seguridad: Solo maestros y admins pueden estar aquí
-    const rol = localStorage.getItem('rolUsuario');
-    if (rol !== 'admin' && rol !== 'maestro') {
-      navigate('/');
-    } else {
-      cargarCursos();
-      cargarCupones();
-    }
-  }, [navigate]);
+    cargarCursos();
+    cargarCupones();
+  }, []);
 
   const mostrarNotificacion = (mensaje, tipo = 'exito') => {
     setNotificacion({ mostrar: true, mensaje, tipo });
@@ -36,14 +31,14 @@ const TeacherDashboard = () => {
 
   const cargarCursos = async () => {
     try {
-      const res = await fetch(`${API_BASE}/cursos/gestion`, { headers: authHeaders() });
+      const res = await authFetch(`${API_BASE}/cursos/gestion`);
       if (res.ok) setCursos(await res.json());
     } catch (error) { console.error("Error al cargar cursos:", error); }
   };
 
   const cargarCupones = async () => {
     try {
-      const res = await fetch(`${API_BASE}/cupones`, { headers: authHeaders() });
+      const res = await authFetch(`${API_BASE}/cupones`);
       if (res.ok) setCupones(await res.json());
     } catch (error) { console.error("Error al cargar cupones:", error); }
   };
@@ -52,9 +47,9 @@ const TeacherDashboard = () => {
     e.preventDefault();
     setCargando(true);
     try {
-      const res = await fetch(`${API_BASE}/cupones`, {
+      const res = await authFetch(`${API_BASE}/cupones`, {
         method: 'POST',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ codigo: nuevoCupon.codigo.toUpperCase(), descuento: Number(nuevoCupon.descuento) }) 
       });
       if (res.ok) {
@@ -75,13 +70,13 @@ const TeacherDashboard = () => {
     e.preventDefault();
     setCargando(true);
     try {
-      const res = await fetch(`${API_BASE}/cursos`, {
+      const res = await authFetch(`${API_BASE}/cursos`, {
         method: 'POST',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...nuevoCurso, modulos: [] }) 
       });
       if (res.ok) {
-        setNuevoCurso({ title: '', description: '', category: '', image: '', price: '', type: 'Curso Online', partnerName: localStorage.getItem('nombreUsuario') });
+        setNuevoCurso({ title: '', description: '', category: '', image: '', price: '', type: 'Curso Online', partnerName: user?.nombre || 'Instructor GOCAC' });
         setVistaActual('lista');
         cargarCursos();
         mostrarNotificacion("Curso creado con éxito");
@@ -128,9 +123,9 @@ const TeacherDashboard = () => {
   const guardarTemario = async () => {
     setCargando(true);
     try {
-      const res = await fetch(`${API_BASE}/cursos/${cursoEditando._id}`, {
+      const res = await authFetch(`${API_BASE}/cursos/${cursoEditando._id}`, {
         method: 'PUT',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(cursoEditando)
       });
       if (res.ok) {
@@ -195,9 +190,9 @@ const TeacherDashboard = () => {
           </h1>
           <div className="flex items-center gap-3 bg-white px-4 py-2 rounded-full shadow-sm border border-gray-100">
             <span className="w-8 h-8 bg-blue-100 text-blue-700 rounded-full flex items-center justify-center font-bold">
-              {localStorage.getItem('nombreUsuario') ? localStorage.getItem('nombreUsuario').charAt(0) : 'A'}
+              {user?.nombre ? user.nombre.charAt(0) : 'A'}
             </span>
-            <span className="text-sm font-bold text-gray-700">{localStorage.getItem('nombreUsuario') || 'Admin'}</span>
+            <span className="text-sm font-bold text-gray-700">{user?.nombre || 'Instructor'}</span>
           </div>
         </header>
 

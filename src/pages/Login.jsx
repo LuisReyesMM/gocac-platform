@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { API_BASE } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 
 const Login = () => {
   const [esRegistro, setEsRegistro] = useState(false);
   const navigate = useNavigate();
+  const { refreshSession } = useAuth();
 
   const [nombre, setNombre] = useState('');
   const [email, setEmail] = useState('');
@@ -33,6 +35,7 @@ const Login = () => {
       const respuesta = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify(datosAEnviar)
       });
 
@@ -41,14 +44,11 @@ const Login = () => {
       if (respuesta.ok) {
         setMensaje({ texto: 'Autenticación exitosa', tipo: 'exito' });
         
-        localStorage.setItem('token', datosRecibidos.token);
-        localStorage.setItem('nombreUsuario', datosRecibidos.user.nombre);
-        localStorage.setItem('rolUsuario', datosRecibidos.user.rol); 
-        localStorage.setItem('usuarioId', datosRecibidos.user.id); 
-        
+        await refreshSession();
+
         setTimeout(() => {
-          window.location.href = '/'; 
-        }, 1000);
+          navigate('/');
+        }, 600);
         
       } else {
         setMensaje({ texto: datosRecibidos.error, tipo: 'error' });

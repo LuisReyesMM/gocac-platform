@@ -1,25 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { API_BASE, authHeaders } from '../lib/api';
+import { API_BASE, authFetch } from '../lib/api';
 
 const PanelAdmin = () => {
   const [usuarios, setUsuarios] = useState([]);
   const [mensaje, setMensaje] = useState({ texto: '', tipo: '' });
   const navigate = useNavigate();
 
-  // Verificamos por seguridad que solo entre el admin
   useEffect(() => {
-    const rol = localStorage.getItem('rolUsuario');
-    if (rol !== 'admin') {
-      navigate('/'); // Si no es admin, lo expulsamos a la página principal
-    } else {
-      cargarUsuarios();
-    }
-  }, [navigate]);
+    cargarUsuarios();
+  }, []);
 
   const cargarUsuarios = async () => {
     try {
-      const respuesta = await fetch(`${API_BASE}/usuarios`, { headers: authHeaders() });
+      const respuesta = await authFetch(`${API_BASE}/usuarios`);
       const datos = await respuesta.json();
       setUsuarios(datos);
     } catch (error) {
@@ -30,9 +24,9 @@ const PanelAdmin = () => {
   const cambiarRol = async (usuarioId, nuevoRol) => {
     try {
       setMensaje({ texto: 'Actualizando rol...', tipo: 'info' });
-      const respuesta = await fetch(`${API_BASE}/usuarios/rol`, {
+      const respuesta = await authFetch(`${API_BASE}/usuarios/rol`, {
         method: 'PUT',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ usuarioId, nuevoRol })
       });
 

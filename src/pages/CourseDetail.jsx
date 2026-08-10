@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { API_BASE, authHeaders } from '../lib/api';
+import { API_BASE, authFetch } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 
 const CourseDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [curso, setCurso] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [procesandoPago, setProcesandoPago] = useState(false);
@@ -61,16 +63,15 @@ const CourseDetail = () => {
     try {
       // 1. Si el cupón hace que el curso sea gratis (100% OFF)
       if (precioFinal === 0) {
-        const usuarioId = localStorage.getItem('usuarioId');
-        if (!usuarioId) {
+        if (!user) {
           navigate('/login');
           return;
         }
 
         // Inscribir directo
-        await fetch(`${API_BASE}/comprar`, {
+        await authFetch(`${API_BASE}/comprar`, {
           method: 'POST',
-          headers: authHeaders({ 'Content-Type': 'application/json' }),
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ cursoId: curso._id, codigo: cuponAplicado?.codigo || '' })
         });
 
@@ -79,9 +80,9 @@ const CourseDetail = () => {
         
       } else {
         // 2. Si hay que cobrar algo, usar Stripe con el precio ajustado
-        const res = await fetch(`${API_BASE}/create-checkout-session`, {
+        const res = await authFetch(`${API_BASE}/create-checkout-session`, {
           method: 'POST',
-          headers: authHeaders({ 'Content-Type': 'application/json' }),
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ cursoId: curso._id, codigo: cuponAplicado?.codigo || '' })
         });
         const data = await res.json();

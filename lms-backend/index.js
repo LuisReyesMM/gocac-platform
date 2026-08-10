@@ -4,6 +4,7 @@ const mongoose = require('mongoose');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const cookieParser = require('cookie-parser');
 
 const Course = require('./models/Course');
 const User = require('./models/User');
@@ -11,7 +12,10 @@ const Question = require('./models/Question');
 const Quiz = require('./models/Quiz');
 const Coupon = require('./models/Coupon');
 const Purchase = require('./models/Purchase');
-const upload = require('./middleware/upload');
+const {
+  upload,
+  uploadBufferToCloudinary
+} = require('./middleware/upload');
 const { authenticate, requireRole } = require('./middleware/auth');
 
 const REQUIRED_ENV = ['MONGO_URI', 'JWT_SECRET', 'STRIPE_SECRET_KEY'];
@@ -32,8 +36,11 @@ app.use(cors({
     return callback(new Error('Origen no permitido por CORS'));
   },
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'Stripe-Signature']
+  allowedHeaders: ['Content-Type', 'Stripe-Signature'],
+  credentials: true
 }));
+
+app.use(cookieParser());
 
 // Cabeceras de seguridad sin dependencias adicionales.
 app.use((req, res, next) => {
@@ -82,6 +89,28 @@ function computeFinalPrice(basePrice, coupon) {
   const base = Math.max(0, Number(basePrice) || 0);
   if (!coupon) return base;
   return Math.max(0, Math.round((base * (100 - coupon.descuento)) / 100 * 100) / 100);
+}
+
+const isProduction = process.env.NODE_ENV === 'production';
+const authCookieOptions = {
+  httpOnly: true,
+  secure: isProduction,
+  sameSite: 'lax',
+  path: '/',
+  maxAge: 8 * 60 * 60 * 1000
+};
+
+function setAuthCookie(res, token) {
+  res.cookie('gocac_session', token, authCookieOptions);
+}
+
+function clearAuthCookie(res) {
+  res.clearCookie('gocac_session', {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: 'lax',
+    path: '/'
+  });
 }
 
 // Stripe necesita el body RAW en el webhook; esta ruta debe ir antes de express.json().
@@ -139,6 +168,25 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json', limit: '
   res.json({ received: true });
 });
 
+// Las cookies HttpOnly se envían automáticamente; por eso validamos el origen
+// en operaciones que cambian estado para reducir el riesgo de CSRF.
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+app.use((req, res, next) => {
+  if (SAFE_METHODS.has(req.method)) return next();
+
+  const origin = req.get('origin');
+  if (origin && allowedOrigins.has(origin)) return next();
+
+  const referer = req.get('referer');
+  if (!origin && referer) {
+    try {
+      if (allowedOrigins.has(new URL(referer).origin)) return next();
+    } catch (_) {}
+  }
+
+  return res.status(403).json({ error: 'Origen de solicitud no permitido' });
+});
+
 app.use(express.json({ limit: '100kb' }));
 
 mongoose.connect(process.env.MONGO_URI)
@@ -168,8 +216,8 @@ app.post('/api/auth/register', authRateLimit, async (req, res) => {
 
     const user = await User.create({ nombre, email, password, cargo, empresa, rol: 'alumno' });
     const token = jwt.sign({ id: user._id.toString() }, process.env.JWT_SECRET, { expiresIn: '8h' });
+    setAuthCookie(res, token);
     res.status(201).json({
-      token,
       user: { id: user._id, nombre: user.nombre, email: user.email, rol: user.rol, cargo: user.cargo, empresa: user.empresa }
     });
   } catch (error) {
@@ -188,10 +236,16 @@ app.post('/api/auth/login', authRateLimit, async (req, res) => {
     if (!isMatch) return res.status(400).json({ error: 'Correo o contraseña incorrectos' });
 
     const token = jwt.sign({ id: user._id.toString() }, process.env.JWT_SECRET, { expiresIn: '8h' });
-    res.json({ token, user: { id: user._id, nombre: user.nombre, email: user.email, rol: user.rol } });
+    setAuthCookie(res, token);
+    res.json({ user: { id: user._id, nombre: user.nombre, email: user.email, rol: user.rol } });
   } catch (error) {
     res.status(500).json({ error: 'Error interno al iniciar sesión' });
   }
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  clearAuthCookie(res);
+  res.json({ ok: true });
 });
 
 app.get('/api/auth/me', authenticate, (req, res) => {
@@ -363,26 +417,73 @@ app.get('/api/mis-cursos/:usuarioId', authenticate, async (req, res) => {
 // ==========================================
 app.post('/api/preguntas', authenticate, (req, res) => {
   const subirImagen = upload.single('imagen');
+
   subirImagen(req, res, async (err) => {
-    if (err) return res.status(400).json({ error: 'Imagen inválida o demasiado grande' });
+    if (err) {
+      return res.status(400).json({
+        error: 'Imagen inválida o demasiado grande'
+      });
+    }
+
     try {
       const { cursoId, texto } = req.body;
-      if (!(await canAccessCourse(req.user, cursoId))) return res.status(403).json({ error: 'No tienes acceso a este curso' });
-      if (!String(texto || '').trim()) return res.status(400).json({ error: 'La pregunta está vacía' });
+
+      if (!(await canAccessCourse(req.user, cursoId))) {
+        return res.status(403).json({
+          error: 'No tienes acceso a este curso'
+        });
+      }
+
+      if (!String(texto || '').trim()) {
+        return res.status(400).json({
+          error: 'La pregunta está vacía'
+        });
+      }
+
+      let imagenUrl = '';
+
+      if (req.file) {
+        const resultadoCloudinary =
+          await uploadBufferToCloudinary(req.file.buffer);
+
+        imagenUrl = resultadoCloudinary.secure_url;
+      }
 
       const nuevaPregunta = new Question({
         cursoId,
         nombreAlumno: req.user.nombre,
         texto: String(texto).trim().slice(0, 5000),
-        imagenUrl: req.file ? req.file.path : ''
+        imagenUrl
       });
+
       await nuevaPregunta.save();
+
       res.status(201).json(nuevaPregunta);
     } catch (error) {
-      res.status(400).json({ error: 'No se pudo guardar la pregunta' });
+      console.error(
+        'Error guardando pregunta:',
+        error?.message || error
+      );
+
+      res.status(400).json({
+        error: 'No se pudo guardar la pregunta'
+      });
     }
   });
 });
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 app.get('/api/preguntas/curso/:cursoId', authenticate, async (req, res) => {
   try {

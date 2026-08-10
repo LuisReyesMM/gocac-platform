@@ -1,9 +1,11 @@
 import React from 'react';
+import { useAuth } from '../context/AuthContext';
 import { Link } from 'react-router-dom';
 
 const Hero = () => {
   // 👇 1. Leemos la memoria para saber si hay sesión iniciada
-  const usuario = localStorage.getItem('usuario');
+  const { user } = useAuth();
+  const usuario = user?.nombre;
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8">
