@@ -46,7 +46,7 @@ const PanelAdmin = () => {
       } else {
         setMensaje({ texto: 'Hubo un problema al actualizar', tipo: 'error' });
       }
-    } catch (error) {
+    } catch {
       setMensaje({ texto: 'Error de conexión con el servidor', tipo: 'error' });
     }
   };
