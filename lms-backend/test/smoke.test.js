@@ -32,3 +32,17 @@ test('invalid registration rejected without database', async () => {
 test('unconfigured Stripe webhook fails closed', async () => {
   assert.equal((await fetch(base + '/api/stripe/webhook',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,503);
 });
+
+test('login endpoint rate limits repeated invalid requests', async () => {
+  const statuses = [];
+  for (let i = 0; i < 11; i++) {
+    const response = await fetch(base + '/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    statuses.push(response.status);
+  }
+  assert.equal(statuses.at(-1), 429);
+  assert.ok(statuses.slice(0, 10).every(status => status === 400));
+});

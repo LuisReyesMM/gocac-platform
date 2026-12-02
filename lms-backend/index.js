@@ -2,6 +2,7 @@ require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
+const { rateLimit } = require('express-rate-limit');
 const bcrypt = require('bcryptjs'); 
 const jwt = require('jsonwebtoken');
 
@@ -16,6 +17,12 @@ const Coupon = require('./models/Coupon'); // 🎟️ Modelo de cupones importad
 const upload = require('./middleware/upload');
 const stripe = process.env.STRIPE_SECRET_KEY ? require('stripe')(process.env.STRIPE_SECRET_KEY) : null;
 const demoMode = process.env.DEMO_MODE === 'true';
+const limiterOptions = { windowMs: 15 * 60 * 1000, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'Demasiadas solicitudes. Intenta nuevamente más tarde.' } };
+const loginLimiter = rateLimit({ ...limiterOptions, limit: 10 });
+const registerLimiter = rateLimit({ ...limiterOptions, limit: 5 });
+const paymentLimiter = rateLimit({ ...limiterOptions, limit: 10 });
+const couponLimiter = rateLimit({ ...limiterOptions, limit: 20 });
+const forumLimiter = rateLimit({ ...limiterOptions, limit: 10 });
 if (demoMode && process.env.STRIPE_SECRET_KEY && !process.env.STRIPE_SECRET_KEY.startsWith('sk_test_')) throw new Error('La demostración requiere claves Stripe de prueba');
 
 const { authenticate, allowRoles } = require('./middleware/auth');
@@ -97,7 +104,7 @@ app.get('/api/health', (req, res) => {
 // ==========================================
 // 1. RUTAS DE AUTENTICACIÓN (LOGIN Y REGISTRO)
 // ==========================================
-app.post('/api/auth/register', async (req, res) => {
+app.post('/api/auth/register', registerLimiter, async (req, res) => {
   try {
     const { nombre, email, password, cargo, empresa } = req.body;
     if (typeof nombre !== 'string' || !nombre.trim() || typeof email !== 'string' || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || typeof password !== 'string' || password.length < 8 || (cargo !== undefined && typeof cargo !== 'string') || (empresa !== undefined && typeof empresa !== 'string')) return res.status(400).json({ error: 'Datos inválidos; contraseña de al menos 8 caracteres' });
@@ -116,7 +123,7 @@ app.post('/api/auth/register', async (req, res) => {
   }
 });
 
-app.post('/api/auth/login', async (req, res) => {
+app.post('/api/auth/login', loginLimiter, async (req, res) => {
   try {
     const { email, password } = req.body;
     if (typeof email !== 'string' || typeof password !== 'string') return res.status(400).json({ error: 'Datos inválidos' });
@@ -194,9 +201,10 @@ app.put('/api/cursos/:id', authenticate, allowRoles('admin', 'maestro'), async (
 // ==========================================
 // 3. RUTAS DE INSCRIPCIÓN Y PAGOS (STRIPE)
 // ==========================================
-app.post('/api/create-checkout-session', authenticate, async (req, res) => {
+app.post('/api/create-checkout-session', authenticate, paymentLimiter, async (req, res) => {
   try {
     const { cursoId, codigo } = req.body;
+    if (codigo !== undefined && (typeof codigo !== 'string' || !/^[A-Z0-9_-]{3,32}$/i.test(codigo.trim()))) return res.status(400).json({ error: 'Cupón inválido' });
     if (!mongoose.isValidObjectId(cursoId)) return res.status(400).json({ error: 'Curso inválido' });
     if (!stripe || !process.env.STRIPE_WEBHOOK_SECRET) return res.status(503).json({ error: 'Pagos no configurados' });
     const curso = await Course.findById(cursoId);
@@ -219,9 +227,10 @@ app.post('/api/create-checkout-session', authenticate, async (req, res) => {
   } catch (error) { res.status(500).json({ error: 'Error al procesar el pago' }); }
 });
 
-app.post('/api/comprar', authenticate, async (req, res) => {
+app.post('/api/comprar', authenticate, paymentLimiter, async (req, res) => {
   try {
     const { cursoId, codigo } = req.body;
+    if (codigo !== undefined && (typeof codigo !== 'string' || !/^[A-Z0-9_-]{3,32}$/i.test(codigo.trim()))) return res.status(400).json({ error: 'Cupón inválido' });
     if (!mongoose.isValidObjectId(cursoId)) return res.status(400).json({ error: 'Curso inválido' });
     const curso = await Course.findById(cursoId);
     if (!curso) return res.status(404).json({ error: 'Curso no encontrado' });
@@ -249,16 +258,25 @@ app.get('/api/mis-cursos/:usuarioId', authenticate, async (req, res) => {
 // ==========================================
 // 4. RUTAS DEL FORO
 // ==========================================
-app.post('/api/preguntas', authenticate, (req, res) => {
+app.post('/api/preguntas', authenticate, forumLimiter, (req, res) => {
   const subirImagen = upload.single('imagen');
   subirImagen(req, res, async (err) => {
     if (err) return res.status(err.code === 'LIMIT_FILE_SIZE' ? 413 : (err.status || 400)).json({ error: err.message || 'No se pudo procesar la imagen' });
     try {
       const { cursoId, texto } = req.body;
+      if (!mongoose.isValidObjectId(cursoId) || typeof texto !== 'string' || !texto.trim() || texto.length > 2000) return res.status(400).json({ error: 'Datos de la pregunta inválidos' });
       if (!hasCourse(req.user, cursoId)) return res.sendStatus(403);
       const nombreAlumno = req.user.nombre;
-      let imagenUrl = req.file ? req.file.path : '';
-      const nuevaPregunta = new Question({ cursoId, nombreAlumno, texto, imagenUrl });
+      let imagenUrl = '';
+      if (req.file) {
+        try {
+          const uploaded = await upload.uploadImage(req.file.buffer);
+          imagenUrl = uploaded.path;
+        } catch (error) {
+          return res.status(error.status || 502).json({ error: 'No se pudo validar o guardar la imagen' });
+        }
+      }
+      const nuevaPregunta = new Question({ cursoId, nombreAlumno, texto: texto.trim(), imagenUrl });
       await nuevaPregunta.save();
       res.status(201).json(nuevaPregunta);
     } catch (error) { res.status(500).json({ error: 'Error interno al guardar la pregunta' }); }
@@ -358,7 +376,7 @@ app.get('/api/cupones', authenticate, allowRoles('admin', 'maestro'), async (req
   }
 });
 
-app.post('/api/cupones/validar', async (req, res) => {
+app.post('/api/cupones/validar', couponLimiter, async (req, res) => {
   try {
     const { codigo } = req.body;
     if (typeof codigo !== 'string' || !/^[A-Z0-9_-]{3,32}$/i.test(codigo.trim())) return res.status(400).json({ error: 'Código de cupón inválido' });

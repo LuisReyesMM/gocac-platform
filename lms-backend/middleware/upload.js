@@ -8,44 +8,42 @@ cloudinary.config({
   api_secret: process.env.CLOUDINARY_API_SECRET
 });
 
-const storage = {
-  _handleFile(req, file, callback) {
-    let completed = false;
-    const finish = (error, result) => {
-      if (completed) return;
-      completed = true;
-      callback(error, result);
-    };
+function hasValidImageSignature(buffer) {
+  if (!Buffer.isBuffer(buffer)) return false;
+  const isJpeg = buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  const isPng = buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  const isWebp = buffer.length >= 12 && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP';
+  return isJpeg || isPng || isWebp;
+}
 
+function uploadImage(buffer) {
+  if (!hasValidImageSignature(buffer)) {
+    const error = new Error('El archivo no contiene una imagen JPEG, PNG o WEBP válida');
+    error.status = 400;
+    return Promise.reject(error);
+  }
+
+  return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream({
       folder: 'gocac_preguntas',
       resource_type: 'image',
       allowed_formats: ['jpg', 'jpeg', 'png', 'webp']
     }, (error, result) => {
-      if (error) return finish(error);
-      finish(null, {
+      if (error) return reject(error);
+      resolve({
         path: result.secure_url,
         filename: result.public_id,
         public_id: result.public_id,
         size: result.bytes
       });
     });
-
-    file.stream.once('error', error => finish(error));
-    stream.once('error', error => finish(error));
-    file.stream.pipe(stream);
-  },
-
-  _removeFile(req, file, callback) {
-    if (!file.public_id) return callback(null);
-    cloudinary.uploader.destroy(file.public_id, { resource_type: 'image' })
-      .then(() => callback(null))
-      .catch(callback);
-  }
-};
+    stream.once('error', reject);
+    stream.end(buffer);
+  });
+}
 
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 10, parts: 12 },
   fileFilter: (req, file, callback) => {
     const allowedMimeTypes = ['image/jpeg', 'image/png', 'image/webp'];
@@ -58,4 +56,5 @@ const upload = multer({
   }
 });
 
+upload.uploadImage = uploadImage;
 module.exports = upload;
