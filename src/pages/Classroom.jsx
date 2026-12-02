@@ -1,5 +1,5 @@
 import { apiFetch } from '../api';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import Certificado from '../components/Certificado';
 
@@ -25,6 +25,15 @@ const Classroom = () => {
   const [clasesAprobadas, setClasesAprobadas] = useState([]);
   const [modalCertificado, setModalCertificado] = useState(false);
 
+  const cargarPreguntas = useCallback(async () => {
+    try {
+      const res = await apiFetch(`/api/preguntas/curso/${id}`);
+      if (res.ok) setPreguntas(await res.json());
+    } catch (error) {
+      console.error("Error al cargar consultas:", error);
+    }
+  }, [id]);
+
   useEffect(() => {
     setCurso(null);
     setClaseActiva(null);
@@ -47,7 +56,7 @@ const Classroom = () => {
 
     cargarPreguntas();
     
-  }, [id]);
+  }, [id, cargarPreguntas]);
 
   useEffect(() => {
     if (curso && claseActiva) {
@@ -70,18 +79,6 @@ const Classroom = () => {
         .finally(() => setBuscandoQuiz(false)); // Apagamos el indicador al terminar
     }
   }, [curso, claseActiva]);
-
-  const cargarPreguntas = async () => {
-    try {
-      const res = await apiFetch(`/api/preguntas/curso/${id}`);
-      if (res.ok) {
-        const data = await res.json();
-        setPreguntas(data);
-      }
-    } catch (error) {
-      console.error("Error al cargar consultas:", error);
-    }
-  };
 
   const handleEnviarPregunta = async (e) => {
     e.preventDefault();
