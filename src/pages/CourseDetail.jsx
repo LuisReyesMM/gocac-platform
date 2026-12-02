@@ -8,6 +8,8 @@ const CourseDetail = () => {
   const [curso, setCurso] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [procesandoPago, setProcesandoPago] = useState(false);
+  const [demoMode, setDemoMode] = useState(false);
+  useEffect(() => { apiFetch('/api/config').then(r => r.json()).then(data => setDemoMode(data.demoMode === true)).catch(() => {}); }, []);
 
   // 👇 Estados para el Sistema de Cupones 👇
   const [codigoInput, setCodigoInput] = useState('');
@@ -61,7 +63,7 @@ const CourseDetail = () => {
 
     try {
       // 1. Si el cupón hace que el curso sea gratis (100% OFF)
-      if (precioFinal === 0) {
+      if (demoMode || precioFinal === 0) {
         const usuarioId = localStorage.getItem('usuarioId');
         if (!usuarioId) {
           navigate('/login');
@@ -76,15 +78,6 @@ const CourseDetail = () => {
         });
 
         if (!inscripcion.ok) throw new Error('No se pudo completar la inscripción');
-        // Registrar el uso del cupón en estadísticas
-        if (cuponAplicado) {
-          await apiFetch('/api/cupones/registrar-uso', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ codigo: cuponAplicado.codigo })
-          });
-        }
-
         // Llevar al aula
         window.location.href = `/clase/${curso._id}`;
         
@@ -98,14 +91,6 @@ const CourseDetail = () => {
         const data = await res.json();
         
         if (data.url) {
-           // Registramos el uso antes de saltar a Stripe
-           if (cuponAplicado) {
-              await apiFetch('/api/cupones/registrar-uso', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ codigo: cuponAplicado.codigo })
-              });
-           }
            window.location.href = data.url; 
         } else {
            alert("Error al conectar con la pasarela.");
@@ -114,6 +99,7 @@ const CourseDetail = () => {
       }
     } catch (error) {
       console.error("Error:", error);
+      alert('No se pudo completar la operación. Intenta de nuevo.');
       setProcesandoPago(false);
     }
   };
@@ -280,7 +266,7 @@ const CourseDetail = () => {
                 className={`w-full font-bold py-5 rounded-2xl shadow-lg transition-all text-white flex items-center justify-center gap-2.5 text-lg ${procesandoPago ? 'bg-gray-400 cursor-not-allowed' : (calcularPrecioFinal() === 0 ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-blue-600 hover:bg-blue-700')} hover:-translate-y-0.5`}
               >
                 {procesandoPago && <svg className="w-5 h-5 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M12 4v2m0 12v2m8-8h-2M6 8h-2m2.828 2.828l-1.414 1.414m12.728 0l-1.414-1.414M6.828 6.828L5.414 5.414m12.728 12.728l-1.414-1.414"/></svg>}
-                {procesandoPago ? 'Procesando validación...' : (calcularPrecioFinal() === 0 ? 'Acreditar mi inscripción (100% OFF)' : 'Proceder al pago seguro')}
+                {procesandoPago ? 'Procesando validación...' : demoMode ? 'Inscribirme gratis (demostración)' : (calcularPrecioFinal() === 0 ? 'Acreditar mi inscripción (100% OFF)' : 'Proceder al pago seguro')}
               </button>
           </section>
 

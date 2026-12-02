@@ -9,6 +9,7 @@ const userSchema = new mongoose.Schema({
   empresa: { type: String, default: '' },
   rol: { type: String, enum: ['alumno', 'maestro', 'admin'], default: 'alumno' },
   cursosComprados: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Course' }],
+  progreso: [{ _id: false, cursoId: { type: mongoose.Schema.Types.ObjectId, ref: 'Course' }, claseTitulo: String }],
   fechaRegistro: { type: Date, default: Date.now }
 });
 

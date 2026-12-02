@@ -14,7 +14,9 @@ const Coupon = require('./models/Coupon'); // 🎟️ Modelo de cupones importad
 
 // Herramientas
 const upload = require('./middleware/upload');
-const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
+const stripe = process.env.STRIPE_SECRET_KEY ? require('stripe')(process.env.STRIPE_SECRET_KEY) : null;
+const demoMode = process.env.DEMO_MODE === 'true';
+if (demoMode && process.env.STRIPE_SECRET_KEY && !process.env.STRIPE_SECRET_KEY.startsWith('sk_test_')) throw new Error('La demostración requiere claves Stripe de prueba');
 
 const { authenticate, allowRoles } = require('./middleware/auth');
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
@@ -29,8 +31,48 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization']
 }));
 
-app.use(express.json());
+// Stripe exige el cuerpo original para verificar la firma.
+app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+  if (!stripe || !process.env.STRIPE_WEBHOOK_SECRET) return res.sendStatus(503);
+  let event;
+  try {
+    event = stripe.webhooks.constructEvent(req.body, req.get('stripe-signature'), process.env.STRIPE_WEBHOOK_SECRET);
+  } catch { return res.sendStatus(400); }
+  if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
+    const session = event.data.object;
+    if (session.mode === 'payment' && session.payment_status === 'paid' && session.currency === 'mxn') {
+      const { usuarioId, cursoId } = session.metadata || {};
+      try {
+        if (mongoose.isValidObjectId(usuarioId) && mongoose.isValidObjectId(cursoId) && await Course.exists({ _id: cursoId })) {
+          await User.updateOne({ _id: usuarioId }, { $addToSet: { cursosComprados: cursoId } });
+        }
+      } catch { return res.sendStatus(500); }
+    }
+  }
+  res.json({ received: true });
+});
+app.use(express.json({ limit: '256kb' }));
 
+function hasCourse(user, id) {
+  return user.rol === 'admin' || (user.cursosComprados || []).some(c => String(c) === String(id));
+}
+function publicCourse(course) {
+  const data = course.toObject ? course.toObject() : course;
+  return { ...data, modulos: (data.modulos || []).map(m => ({ ...m, clases: (m.clases || []).map(({ video, videoId, ...lesson }) => lesson) })) };
+}
+function titles(course) {
+  return (course.modulos || []).flatMap(m => m.clases.map(c => c.titulo));
+}
+function completed(user, courseId) {
+  return (user.progreso || []).filter(p => String(p.cursoId) === String(courseId)).map(p => p.claseTitulo);
+}
+async function recordCompletion(user, courseId, claseTitulo) {
+  await User.updateOne({ _id: user._id }, { $addToSet: { progreso: { cursoId, claseTitulo } } });
+  const fresh = await User.findById(user._id).select('progreso');
+  return completed(fresh, courseId);
+}
+
+app.get('/api/config', (req, res) => res.json({ demoMode }));
 app.get('/api/health', (req, res) => {
   const ready = mongoose.connection.readyState === 1;
   res.status(ready ? 200 : 503).json({ status: ready ? 'ok' : 'unavailable' });
@@ -77,13 +119,13 @@ app.post('/api/auth/login', async (req, res) => {
 app.get('/api/cursos', async (req, res) => {
   try {
     const cursos = await Course.find();
-    res.json(cursos);
+    res.json(cursos.map(publicCourse));
   } catch (error) { res.status(500).json({ error: 'Error al obtener los cursos' }); }
 });
 
 app.post('/api/cursos', authenticate, allowRoles('admin', 'maestro'), async (req, res) => {
   try {
-    const nuevoCurso = new Course(req.body);
+    const nuevoCurso = new Course({ ...req.body, instructorId: req.user._id });
     await nuevoCurso.save();
     res.status(201).json(nuevoCurso);
   } catch (error) { res.status(500).json({ error: 'Error interno al guardar el curso' }); }
@@ -93,13 +135,31 @@ app.get('/api/cursos/:id', async (req, res) => {
   try {
     const curso = await Course.findById(req.params.id); 
     if (!curso) return res.status(404).json({ error: 'Curso no encontrado' });
-    res.json(curso);
+    res.json(publicCourse(curso));
   } catch (error) { res.status(500).json({ error: 'Error al buscar el curso' }); }
 });
 
+app.get('/api/aula/:id', authenticate, async (req, res) => {
+  if (!hasCourse(req.user, req.params.id)) return res.status(403).json({ error: 'Inscripción requerida' });
+  const curso = await Course.findById(req.params.id);
+  if (!curso) return res.sendStatus(404);
+  res.json({ curso, completadas: completed(req.user, curso._id) });
+});
+app.post('/api/progreso/:cursoId', authenticate, async (req, res) => {
+  const { cursoId } = req.params;
+  const { claseTitulo } = req.body;
+  if (!hasCourse(req.user, cursoId)) return res.sendStatus(403);
+  const curso = await Course.findById(cursoId);
+  if (!curso || !titles(curso).includes(claseTitulo)) return res.sendStatus(404);
+  if (await Quiz.exists({ cursoId, claseTitulo })) return res.status(403).json({ error: 'Debes aprobar la evaluación' });
+  res.json({ completadas: await recordCompletion(req.user, cursoId, claseTitulo) });
+});
 app.put('/api/cursos/:id', authenticate, allowRoles('admin', 'maestro'), async (req, res) => {
   try {
-    const cursoActualizado = await Course.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    const { instructorId, _id, ...changes } = req.body;
+    const filter = { _id: req.params.id };
+    if (req.user.rol !== 'admin') filter.instructorId = req.user._id;
+    const cursoActualizado = await Course.findOneAndUpdate(filter, changes, { new: true, runValidators: true });
     if (!cursoActualizado) return res.status(404).json({ error: 'Curso no encontrado' });
     res.json(cursoActualizado);
   } catch (error) { res.status(500).json({ error: 'Error interno al actualizar el temario' }); }
@@ -111,6 +171,7 @@ app.put('/api/cursos/:id', authenticate, allowRoles('admin', 'maestro'), async (
 app.post('/api/create-checkout-session', authenticate, async (req, res) => {
   try {
     const { cursoId, codigo } = req.body;
+    if (!stripe || !process.env.STRIPE_WEBHOOK_SECRET) return res.status(503).json({ error: 'Pagos no configurados' });
     const curso = await Course.findById(cursoId);
     if (!curso) return res.status(404).json({ error: 'Curso no encontrado' });
     if (!Number.isFinite(curso.price) || curso.price < 0) return res.status(400).json({ error: 'Precio no configurado' });
@@ -137,7 +198,7 @@ app.post('/api/comprar', authenticate, async (req, res) => {
     const curso = await Course.findById(cursoId);
     if (!curso) return res.status(404).json({ error: 'Curso no encontrado' });
     const cupon = typeof codigo === 'string' && await Coupon.findOne({ codigo: codigo.trim().toUpperCase(), activo: true });
-    if (curso.price !== 0 && (!cupon || cupon.descuento !== 100)) {
+    if (!demoMode && curso.price !== 0 && (!cupon || cupon.descuento !== 100)) {
       return res.status(403).json({ error: 'Se requiere un pago confirmado o cupón del 100%' });
     }
     await User.findByIdAndUpdate(req.user._id, { $addToSet: { cursosComprados: cursoId } });
@@ -149,7 +210,11 @@ app.get('/api/mis-cursos/:usuarioId', authenticate, async (req, res) => {
   try {
     if (String(req.user._id) !== req.params.usuarioId) return res.status(403).json({ error: 'Acceso denegado' });
     const usuario = await User.findById(req.user._id).populate('cursosComprados');
-    res.json(usuario.cursosComprados || []);
+    res.json((usuario.cursosComprados || []).map(c => {
+      const lessons = titles(c);
+      const count = lessons.filter(t => completed(usuario, c._id).includes(t)).length;
+      return { ...publicCourse(c), progreso: lessons.length ? Math.round(count * 100 / lessons.length) : 0 };
+    }));
   } catch (error) { res.status(500).json({ error: 'Error al cargar tus clases' }); }
 });
 
@@ -162,6 +227,7 @@ app.post('/api/preguntas', authenticate, (req, res) => {
     if (err) return res.status(500).json({ error: 'Error al subir la imagen a la nube' });
     try {
       const { cursoId, texto } = req.body;
+      if (!hasCourse(req.user, cursoId)) return res.sendStatus(403);
       const nombreAlumno = req.user.nombre;
       let imagenUrl = req.file ? req.file.path : '';
       const nuevaPregunta = new Question({ cursoId, nombreAlumno, texto, imagenUrl });
@@ -173,6 +239,7 @@ app.post('/api/preguntas', authenticate, (req, res) => {
 
 app.get('/api/preguntas/curso/:cursoId', authenticate, async (req, res) => {
   try {
+    if (!hasCourse(req.user, req.params.cursoId)) return res.sendStatus(403);
     const preguntas = await Question.find({ cursoId: req.params.cursoId }).sort({ fechaCreacion: -1 });
     res.json(preguntas);
   } catch (error) { res.status(500).json({ error: 'Error al obtener las preguntas del foro' }); }
@@ -183,6 +250,7 @@ app.post('/api/preguntas/:preguntaId/responder', authenticate, async (req, res) 
     const { textoRespuesta } = req.body;
     const pregunta = await Question.findById(req.params.preguntaId);
     if (!pregunta) return res.status(404).json({ error: 'Pregunta no encontrada' });
+    if (!hasCourse(req.user, pregunta.cursoId)) return res.sendStatus(403);
     pregunta.respuestas.push({ autor: req.user.nombre, rol: req.user.rol, textoRespuesta });
     await pregunta.save();
     res.json(pregunta);
@@ -194,6 +262,9 @@ app.post('/api/preguntas/:preguntaId/responder', authenticate, async (req, res) 
 // ==========================================
 app.post('/api/quizzes', authenticate, allowRoles('admin', 'maestro'), async (req, res) => {
   try {
+    const curso = await Course.findById(req.body.cursoId);
+    if (!curso || (req.user.rol !== 'admin' && String(curso.instructorId) !== String(req.user._id))) return res.sendStatus(403);
+    if (!titles(curso).includes(req.body.claseTitulo)) return res.sendStatus(400);
     const nuevoQuiz = new Quiz(req.body);
     await nuevoQuiz.save();
     res.status(201).json(nuevoQuiz);
@@ -202,20 +273,34 @@ app.post('/api/quizzes', authenticate, allowRoles('admin', 'maestro'), async (re
 
 app.get('/api/quizzes/:cursoId/:claseTitulo', authenticate, async (req, res) => {
   try {
+    if (!hasCourse(req.user, req.params.cursoId)) return res.sendStatus(403);
     const quiz = await Quiz.findOne({ cursoId: req.params.cursoId, claseTitulo: req.params.claseTitulo });
     if (!quiz) return res.status(404).json({ message: 'No hay examen para esta clase' });
-    res.json(quiz);
+    res.json({ _id: quiz._id, preguntas: quiz.preguntas.map(p => ({ preguntaTexto: p.preguntaTexto, opciones: p.opciones })) });
   } catch (error) { res.status(500).json({ error: 'Error al buscar la evaluación' }); }
 });
 
+app.post('/api/quizzes/:id/calificar', authenticate, async (req, res) => {
+  const quiz = await Quiz.findById(req.params.id);
+  if (!quiz) return res.sendStatus(404);
+  if (!hasCourse(req.user, quiz.cursoId)) return res.sendStatus(403);
+  const respuestas = req.body.respuestas;
+  if (!Array.isArray(respuestas) || !quiz.preguntas.length || respuestas.length !== quiz.preguntas.length ||
+      respuestas.some((r, i) => !Number.isInteger(r) || r < 0 || r >= quiz.preguntas[i].opciones.length)) return res.status(400).json({ error: 'Respuestas inválidas' });
+  const correctas = quiz.preguntas.filter((p, i) => p.respuestaCorrectaIndex === respuestas[i]).length;
+  const total = quiz.preguntas.length;
+  const porcentaje = Math.round(correctas * 100 / total);
+  const completadas = porcentaje >= 80 ? await recordCompletion(req.user, quiz.cursoId, quiz.claseTitulo) : completed(req.user, quiz.cursoId);
+  res.json({ correctas, total, porcentaje, completadas });
+});
 app.get('/api/certificados/comprobar/:cursoId', authenticate, async (req, res) => {
   try {
     const cursoId = req.params.cursoId;
     const curso = await Course.findById(cursoId);
     if (!curso) return res.status(404).json({ error: 'Curso no encontrado' });
-    const quizCount = await Quiz.countDocuments({ cursoId });
-    if (quizCount > 0) res.json({ elegible: true }); 
-    else res.json({ elegible: false, mensaje: "Este curso no tiene evaluaciones aún." });
+    if (!hasCourse(req.user, cursoId)) return res.sendStatus(403);
+    const lessons = titles(curso);
+    res.json({ elegible: lessons.length > 0 && lessons.every(t => completed(req.user, cursoId).includes(t)), nombre: req.user.nombre, curso: curso.title });
   } catch (error) { res.status(500).json({ error: 'Error interno del servidor' }); }
 });
 

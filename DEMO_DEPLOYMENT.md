@@ -1,0 +1,5 @@
+# GO CAC — entorno de demostración
+No utilizar la base de producción. Crear una base MongoDB Atlas independiente, un servicio web Render (directorio lms-backend, npm ci, npm start) y un sitio estático (npm ci && npm run build, dist). Configurar la regla de rewrite /* a /index.html.
+Backend: MONGO_URI, JWT_SECRET aleatorio de al menos 32 caracteres, DEMO_MODE=true, FRONTEND_URL y CORS_ORIGINS con el origen real del sitio. Frontend: VITE_API_URL con el origen del backend, sin /api. Usar /api/health para verificar conexión.
+DEMO_MODE permite inscripción gratuita autenticada sin Stripe. Mantenerlo deshabilitado en producción. Stripe es opcional en la demo; para pruebas de pago configurar clave sk_test_ y webhook firmado /api/stripe/webhook. No introducir datos de pacientes ni credenciales reales.
+Pendiente: comprobar despliegue, pruebas de integración, catálogo real, autoría de cursos anteriores, verificación pública de constancias, idempotencia contable de cupones y endurecimiento de seguridad. No promover a main ni activar pagos reales todavía.

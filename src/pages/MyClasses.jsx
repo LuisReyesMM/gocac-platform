@@ -107,10 +107,10 @@ const MyClasses = () => {
                   <div className="mt-auto mb-6">
                     <div className="flex justify-between text-xs font-bold text-gray-700 mb-2">
                       <span>Progreso del programa</span>
-                      <span className="text-blue-600">Continuar</span>
+                      <span className="text-blue-600">{curso.progreso || 0}%</span>
                     </div>
                     <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden">
-                      <div className="bg-blue-600 h-2 rounded-full w-1/12"></div>
+                      <div className="bg-blue-600 h-2 rounded-full" style={{ width: `${curso.progreso || 0}%` }}></div>
                     </div>
                   </div>
 

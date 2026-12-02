@@ -26,9 +26,10 @@ const Classroom = () => {
   const [modalCertificado, setModalCertificado] = useState(false);
 
   useEffect(() => {
-    apiFetch(`/api/cursos/${id}`)
-      .then(respuesta => respuesta.json())
-      .then(datos => {
+    apiFetch(`/api/aula/${id}`)
+      .then(respuesta => { if (!respuesta.ok) throw new Error('Inscripción requerida'); return respuesta.json(); })
+      .then(({ curso: datos, completadas }) => {
+        setClasesAprobadas(completadas || []);
         setCurso(datos);
         if (datos.modulos && datos.modulos.length > 0) {
           setClaseActiva(datos.modulos[0].clases[0]);
@@ -42,8 +43,7 @@ const Classroom = () => {
 
     cargarPreguntas();
     
-    const aprobadasGuardadas = JSON.parse(localStorage.getItem(`aprobadas_${id}`)) || [];
-    setClasesAprobadas(aprobadasGuardadas);
+    setCurso(null);
   }, [id]);
 
   useEffect(() => {
@@ -53,7 +53,7 @@ const Classroom = () => {
       setRespuestasAlumno({}); 
       setBuscandoQuiz(true); // Encendemos el indicador de búsqueda
 
-      apiFetch(`/api/quizzes/${curso._id}/${claseActiva.titulo}`)
+      apiFetch(`/api/quizzes/${curso._id}/${encodeURIComponent(claseActiva.titulo)}`)
         .then(res => {
           if (res.ok) return res.json();
           return null; 
@@ -67,47 +67,6 @@ const Classroom = () => {
         .finally(() => setBuscandoQuiz(false)); // Apagamos el indicador al terminar
     }
   }, [curso, claseActiva]);
-
-  // 👇 NUEVO MOTOR DE AUTO-COMPLETADO 👇
-  useEffect(() => {
-    let timer;
-    // Si hay una clase activa, NO está en la lista de aprobadas, ya terminamos de buscar en la BD, y confirmamos que NO hay examen...
-    if (claseActiva && !clasesAprobadas.includes(claseActiva.titulo) && !buscandoQuiz && quiz === null) {
-      // Programamos la acreditación automática a los 4 segundos de haber entrado al video
-      timer = setTimeout(() => {
-        handleMarcarCompletada();
-      }, 4000); 
-    }
-    // Si el usuario cambia de clase rápido, limpiamos el cronómetro para que no se auto-complete la anterior por error
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [claseActiva, buscandoQuiz, quiz, clasesAprobadas]);
-
-
-  const handleCrearExamenMagico = async () => {
-    try {
-      const res = await apiFetch('/api/quizzes', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          cursoId: curso._id,
-          claseTitulo: claseActiva.titulo,
-          preguntas: [
-            {
-              preguntaTexto: `Pregunta de prueba técnica para: ${claseActiva.titulo}. Seleccione la opción correcta:`,
-              opciones: ["Opción A", "Opción B (Correcta)", "Opción C", "Opción D"],
-              respuestaCorrectaIndex: 1
-            }
-          ]
-        })
-      });
-      if (res.ok) {
-        window.location.reload();
-      }
-    } catch (error) {
-      console.error("Error de conexión:", error);
-    }
-  };
 
   const cargarPreguntas = async () => {
     try {
@@ -183,30 +142,23 @@ const Classroom = () => {
     });
   };
 
-  const handleMarcarCompletada = () => {
-    if (claseActiva && !clasesAprobadas.includes(claseActiva.titulo)) {
-      const nuevasAprobadas = [...clasesAprobadas, claseActiva.titulo];
-      setClasesAprobadas(nuevasAprobadas);
-      localStorage.setItem(`aprobadas_${curso._id}`, JSON.stringify(nuevasAprobadas));
-    }
+  const handleMarcarCompletada = async () => {
+    if (!claseActiva) return;
+    try {
+      const res = await apiFetch('/api/progreso/' + curso._id, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ claseTitulo: claseActiva.titulo }) });
+      if (!res.ok) throw new Error('No se pudo guardar el avance');
+      setClasesAprobadas((await res.json()).completadas);
+    } catch (error) { alert(error.message); }
   };
-
-  const handleCalificarExamen = () => {
-    let correctas = 0;
-    quiz.preguntas.forEach((pregunta, index) => {
-      if (respuestasAlumno[index] === pregunta.respuestaCorrectaIndex) {
-        correctas++;
-      }
-    });
-    
-    const calificacionFinal = Math.round((correctas / quiz.preguntas.length) * 100);
-    setResultadoQuiz({ correctas, total: quiz.preguntas.length, porcentaje: calificacionFinal });
-
-    if (calificacionFinal >= 80) {
-      handleMarcarCompletada(); 
-    }
+  const handleCalificarExamen = async () => {
+    try {
+      const res = await apiFetch('/api/quizzes/' + quiz._id + '/calificar', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ respuestas: quiz.preguntas.map((_, i) => respuestasAlumno[i]) }) });
+      if (!res.ok) throw new Error('No se pudo calificar');
+      const data = await res.json();
+      setResultadoQuiz(data);
+      setClasesAprobadas(data.completadas);
+    } catch (error) { alert(error.message); }
   };
-
   let totalClasesDelCurso = 0;
   if (curso && curso.modulos) {
     totalClasesDelCurso = curso.modulos.reduce((total, modulo) => total + modulo.clases.length, 0);
@@ -283,11 +235,11 @@ const Classroom = () => {
         <div className="flex-1 bg-white flex flex-col relative shadow-xl z-10 overflow-y-auto">
           
           <div className="relative w-full h-64 lg:h-[60vh] bg-black flex items-center justify-center shrink-0 border-b border-gray-200">
-            {claseActiva && claseActiva.video ? (
+            {claseActiva && (claseActiva.video || claseActiva.videoId) ? (
               <iframe 
                 key={claseActiva.titulo}
                 className="absolute top-0 left-0 w-full h-full"
-                src={obtenerEnlaceSeguro(claseActiva.video)} 
+                src={obtenerEnlaceSeguro(claseActiva.video || 'https://www.youtube.com/embed/' + claseActiva.videoId)} 
                 title="Reproductor multimedia" 
                 allowFullScreen
               ></iframe>
@@ -342,16 +294,6 @@ const Classroom = () => {
                         let claseBoton = "border-gray-200 text-gray-700 hover:border-blue-300 hover:bg-slate-50";
                         if (respuestasAlumno[indexPregunta] === indexOpcion) claseBoton = "border-blue-600 bg-blue-50 text-blue-800 ring-1 ring-blue-600";
                         
-                        if (resultadoQuiz) {
-                          if (indexOpcion === pregunta.respuestaCorrectaIndex) {
-                            claseBoton = "border-emerald-500 bg-emerald-50 text-emerald-800 font-bold ring-1 ring-emerald-500"; 
-                          } else if (respuestasAlumno[indexPregunta] === indexOpcion && indexOpcion !== pregunta.respuestaCorrectaIndex) {
-                            claseBoton = "border-red-400 bg-red-50 text-red-700 opacity-70"; 
-                          } else {
-                            claseBoton = "border-gray-100 text-gray-400 bg-gray-50 opacity-50"; 
-                          }
-                        }
-
                         return (
                           <button
                             key={indexOpcion}
@@ -390,10 +332,7 @@ const Classroom = () => {
             // ================== SECCIÓN AUTOMÁTICA (Si NO hay examen) ==================
             <div className="p-8 lg:p-12 border-b border-gray-200 bg-white flex flex-col items-center justify-center">
                {!claseEstaAprobada ? (
-                 <div className="w-full max-w-md px-6 py-5 bg-blue-50 border border-blue-200 text-blue-800 font-bold rounded-xl flex items-center justify-center gap-3 shadow-sm transition-all duration-500">
-                   <svg className="w-5 h-5 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M12 4v2m0 12v2m8-8h-2M6 8h-2m2.828 2.828l-1.414 1.414m12.728 0l-1.414-1.414M6.828 6.828L5.414 5.414m12.728 12.728l-1.414-1.414"/></svg>
-                   Acreditando visualización automáticamente...
-                 </div>
+                 <button onClick={handleMarcarCompletada} className="px-6 py-4 bg-blue-600 text-white font-bold rounded-xl">Marcar clase como completada</button>
                ) : (
                  <div className="w-full max-w-md px-6 py-5 bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold rounded-xl flex items-center justify-center gap-3 shadow-sm transition-all duration-500">
                    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7"></path></svg>
@@ -401,12 +340,7 @@ const Classroom = () => {
                  </div>
                )}
 
-               <button 
-                 onClick={handleCrearExamenMagico}
-                 className="mt-10 px-4 py-2 text-gray-400 hover:text-gray-600 font-medium rounded-lg text-xs transition-colors border border-transparent hover:border-gray-200"
-               >
-                 Añadir evaluación de prueba (Privilegios Admin)
-               </button>
+
             </div>
           )}
 
@@ -585,10 +519,10 @@ const Classroom = () => {
                     <p className="text-gray-400 text-sm mb-8 leading-relaxed">Competencias técnicas acreditadas al 100%.</p>
                     
                     <button 
-                      onClick={() => setModalCertificado(true)}
+                      onClick={async () => { const res = await apiFetch('/api/certificados/comprobar/' + id); if (res.ok && (await res.json()).elegible) setModalCertificado(true); else alert('Completa todas las clases primero'); }}
                       className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-3.5 rounded-xl shadow-md transition-all"
                     >
-                        Emitir Certificado Oficial
+                        Descargar constancia de demostración
                     </button>
                 </div>
             )}
