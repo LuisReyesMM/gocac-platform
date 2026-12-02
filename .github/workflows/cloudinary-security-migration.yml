@@ -1,0 +1,52 @@
+name: GO CAC Cloudinary security migration
+on:
+  push:
+    branches: ['feature/gocac-finalizacion']
+    paths:
+      - 'lms-backend/package.json'
+      - 'lms-backend/middleware/upload.js'
+      - '.github/workflows/cloudinary-security-migration.yml'
+permissions:
+  contents: write
+jobs:
+  migrate-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: feature/gocac-finalizacion
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Regenerate lockfile for Cloudinary SDK 2
+        working-directory: lms-backend
+        run: npm install
+      - name: Apply compatible backend security updates
+        working-directory: lms-backend
+        run: npm audit fix
+      - name: Verify backend dependencies
+        working-directory: lms-backend
+        run: npm ci
+      - name: Run backend tests
+        working-directory: lms-backend
+        run: npm test
+      - name: Record remaining dependency advisories
+        working-directory: lms-backend
+        run: npm audit --json > audit-report.json || true
+      - name: Upload backend audit report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-cloudinary-migration-audit
+          path: lms-backend/audit-report.json
+          retention-days: 14
+      - name: Commit verified lockfile
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add lms-backend/package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "security: upgrade Cloudinary SDK and refresh backend lockfile"
+            git push origin HEAD:feature/gocac-finalizacion
+          fi
