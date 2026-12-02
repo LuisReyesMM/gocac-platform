@@ -5,14 +5,14 @@ const quizSchema = new mongoose.Schema({
   cursoId: { 
     type: mongoose.Schema.Types.ObjectId, 
     ref: 'Course', 
+    required: true
+  },
+  // ¿En qué clase exacta va a aparecer el test?
+  claseTitulo: {
+    type: String,
     required: true,
     trim: true,
     maxlength: 180
-  },
-  // ¿En qué clase exacta va a aparecer el test?
-  claseTitulo: { 
-    type: String, 
-    required: true 
   },
   // La lista de preguntas del examen
   preguntas: [
