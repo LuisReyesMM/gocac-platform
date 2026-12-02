@@ -8,7 +8,7 @@
 
 ## Resumen ejecutivo
 
-Las auditorías de dependencias de frontend y backend reportaron cero vulnerabilidades en la última ejecución verificada, y las 14 pruebas existentes pasaron. Esto no equivale a una certificación de seguridad ni a una prueba integral de pagos/producción.
+Las auditorías de dependencias de frontend y backend reportaron cero vulnerabilidades en la última ejecución verificada. Las 17 pruebas backend pasaron en CI. Esto no equivale a una certificación de seguridad ni a una prueba integral de pagos/producción.
 
 La aplicación ya tiene autenticación JWT en middleware, autorización por roles en rutas administrativas, verificación de firma en el webhook de Stripe, cálculo del precio en servidor, validación de inscripciones y calificación de quizzes en backend. Esta revisión se enfoca en riesgos que todavía requieren trabajo.
 
