@@ -1,5 +1,6 @@
 require('dotenv').config();
 const express = require('express');
+const crypto = require('crypto');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const { rateLimit } = require('express-rate-limit');
@@ -23,6 +24,9 @@ const registerLimiter = rateLimit({ ...limiterOptions, limit: 5 });
 const paymentLimiter = rateLimit({ ...limiterOptions, limit: 10 });
 const couponLimiter = rateLimit({ ...limiterOptions, limit: 20 });
 const forumLimiter = rateLimit({ ...limiterOptions, limit: 10 });
+const quizLimiter = rateLimit({ ...limiterOptions, limit: 20 });
+const progressLimiter = rateLimit({ ...limiterOptions, limit: 60 });
+if (process.env.NODE_ENV === 'production' && demoMode) throw new Error('DEMO_MODE no puede habilitarse en producción');
 if (demoMode && process.env.STRIPE_SECRET_KEY && !process.env.STRIPE_SECRET_KEY.startsWith('sk_test_')) throw new Error('La demostración requiere claves Stripe de prueba');
 
 const { authenticate, allowRoles } = require('./middleware/auth');
@@ -55,16 +59,23 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async
   try {
     event = stripe.webhooks.constructEvent(req.body, req.get('stripe-signature'), process.env.STRIPE_WEBHOOK_SECRET);
   } catch { return res.sendStatus(400); }
+  if (event.livemode !== process.env.STRIPE_SECRET_KEY.startsWith('sk_live_')) return res.sendStatus(400);
   if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
     const session = event.data.object;
-    if (session.mode === 'payment' && session.payment_status === 'paid' && session.currency === 'mxn') {
-      const { usuarioId, cursoId } = session.metadata || {};
-      try {
-        if (mongoose.isValidObjectId(usuarioId) && mongoose.isValidObjectId(cursoId) && await Course.exists({ _id: cursoId })) {
-          await User.updateOne({ _id: usuarioId }, { $addToSet: { cursosComprados: cursoId } });
-        }
-      } catch { return res.sendStatus(500); }
+    if (session.payment_status !== 'paid') return res.json({ received: true });
+    const { usuarioId, cursoId, expectedAmount } = session.metadata || {};
+    const expectedCents = Number(expectedAmount);
+    if (session.mode !== 'payment' || session.currency !== 'mxn' ||
+        !Number.isSafeInteger(expectedCents) || expectedCents <= 0 ||
+        session.amount_total !== expectedCents ||
+        !mongoose.isValidObjectId(usuarioId) || !mongoose.isValidObjectId(cursoId)) {
+      return res.sendStatus(400);
     }
+    try {
+      if (!await Course.exists({ _id: cursoId })) return res.sendStatus(404);
+      const result = await User.updateOne({ _id: usuarioId }, { $addToSet: { cursosComprados: cursoId } });
+      if (result.matchedCount !== 1) return res.sendStatus(404);
+    } catch { return res.sendStatus(500); }
   }
   res.json({ received: true });
 });
@@ -146,7 +157,7 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
 // ==========================================
 app.get('/api/cursos', async (req, res) => {
   try {
-    const cursos = await Course.find();
+    const cursos = await Course.find().limit(100);
     res.json(cursos.map(publicCourse));
   } catch (error) { res.status(500).json({ error: 'Error al obtener los cursos' }); }
 });
@@ -177,7 +188,7 @@ app.get('/api/aula/:id', authenticate, async (req, res) => {
   if (!curso) return res.sendStatus(404);
   res.json({ curso, completadas: completed(req.user, curso._id) });
 });
-app.post('/api/progreso/:cursoId', authenticate, async (req, res) => {
+app.post('/api/progreso/:cursoId', authenticate, progressLimiter, async (req, res) => {
   const { cursoId } = req.params;
   const { claseTitulo } = req.body;
   if (typeof claseTitulo !== 'string' || claseTitulo.length > 180) return res.status(400).json({ error: 'Clase inválida' });
@@ -204,26 +215,30 @@ app.put('/api/cursos/:id', authenticate, allowRoles('admin', 'maestro'), async (
 // ==========================================
 app.post('/api/create-checkout-session', authenticate, paymentLimiter, async (req, res) => {
   try {
-    const { cursoId, codigo } = req.body;
+    const { cursoId, codigo } = req.body || {};
     if (codigo !== undefined && (typeof codigo !== 'string' || !/^[A-Z0-9_-]{3,32}$/i.test(codigo.trim()))) return res.status(400).json({ error: 'Cupón inválido' });
     if (!mongoose.isValidObjectId(cursoId)) return res.status(400).json({ error: 'Curso inválido' });
     if (!stripe || !process.env.STRIPE_WEBHOOK_SECRET) return res.status(503).json({ error: 'Pagos no configurados' });
     const curso = await Course.findById(cursoId);
     if (!curso) return res.status(404).json({ error: 'Curso no encontrado' });
+    if (hasCourse(req.user, cursoId)) return res.status(409).json({ error: 'Ya tienes acceso a este curso' });
     if (!Number.isFinite(curso.price) || curso.price < 0) return res.status(400).json({ error: 'Precio no configurado' });
     const cupon = typeof codigo === 'string' && await Coupon.findOne({ codigo: codigo.trim().toUpperCase(), activo: true });
     if (codigo && !cupon) return res.status(400).json({ error: 'Cupón inválido' });
     const centavos = Math.round(curso.price * 100 * (1 - (cupon ? cupon.descuento : 0) / 100));
     if (centavos <= 0) return res.status(400).json({ error: 'Utiliza la inscripción gratuita' });
+    const clientIdempotencyKey = req.get('Idempotency-Key');
+    if (typeof clientIdempotencyKey !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(clientIdempotencyKey)) return res.status(400).json({ error: 'Falta una clave de operación válida; vuelve a intentar el pago' });
+    const idempotencyKey = crypto.createHash('sha256').update(`${req.user._id}:${cursoId}:${clientIdempotencyKey}`).digest('hex');
     const frontend = process.env.FRONTEND_URL || 'http://localhost:5173';
     const session = await stripe.checkout.sessions.create({
       payment_method_types: ['card'],
       line_items: [{ price_data: { currency: 'mxn', product_data: { name: curso.title }, unit_amount: centavos }, quantity: 1 }],
       mode: 'payment',
-      metadata: { usuarioId: String(req.user._id), cursoId: String(curso._id) },
+      metadata: { usuarioId: String(req.user._id), cursoId: String(curso._id), expectedAmount: String(centavos), couponCode: cupon?.codigo || '' },
       success_url: `${frontend}/mis-clases?pago=pendiente`,
       cancel_url: `${frontend}/curso/${cursoId}`,
-    });
+    }, { idempotencyKey });
     res.json({ url: session.url });
   } catch (error) { res.status(500).json({ error: 'Error al procesar el pago' }); }
 });
@@ -236,10 +251,15 @@ app.post('/api/comprar', authenticate, paymentLimiter, async (req, res) => {
     const curso = await Course.findById(cursoId);
     if (!curso) return res.status(404).json({ error: 'Curso no encontrado' });
     const cupon = typeof codigo === 'string' && await Coupon.findOne({ codigo: codigo.trim().toUpperCase(), activo: true });
+    if (codigo && !cupon) return res.status(400).json({ error: 'Cupón inválido' });
     if (!demoMode && curso.price !== 0 && (!cupon || cupon.descuento !== 100)) {
       return res.status(403).json({ error: 'Se requiere un pago confirmado o cupón del 100%' });
     }
-    await User.findByIdAndUpdate(req.user._id, { $addToSet: { cursosComprados: cursoId } });
+    const result = await User.updateOne({ _id: req.user._id }, { $addToSet: { cursosComprados: cursoId } });
+    if (result.matchedCount !== 1) return res.status(404).json({ error: 'Usuario no encontrado' });
+    if (result.modifiedCount === 1 && cupon?.descuento === 100) {
+      await Coupon.updateOne({ _id: cupon._id }, { $inc: { usos: 1 } });
+    }
     res.json({ mensaje: '¡Curso inscrito con éxito!' });
   } catch (error) { res.status(500).json({ error: 'Error al procesar la inscripción' }); }
 });
@@ -288,7 +308,7 @@ app.get('/api/preguntas/curso/:cursoId', authenticate, async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.cursoId)) return res.status(400).json({ error: 'Curso inválido' });
     if (!hasCourse(req.user, req.params.cursoId)) return res.sendStatus(403);
-    const preguntas = await Question.find({ cursoId: req.params.cursoId }).sort({ fechaCreacion: -1 });
+    const preguntas = await Question.find({ cursoId: req.params.cursoId }).sort({ fechaCreacion: -1 }).limit(100);
     res.json(preguntas);
   } catch (error) { res.status(500).json({ error: 'Error al obtener las preguntas del foro' }); }
 });
@@ -346,7 +366,7 @@ app.get('/api/quizzes/:cursoId/:claseTitulo', authenticate, async (req, res) => 
   } catch (error) { res.status(500).json({ error: 'Error al buscar la evaluación' }); }
 });
 
-app.post('/api/quizzes/:id/calificar', authenticate, async (req, res) => {
+app.post('/api/quizzes/:id/calificar', authenticate, quizLimiter, async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: 'Evaluación inválida' });
   const quiz = await Quiz.findById(req.params.id);
   if (!quiz) return res.sendStatus(404);
@@ -375,7 +395,7 @@ app.get('/api/certificados/comprobar/:cursoId', authenticate, async (req, res) =
 // ==========================================
 // 6. RUTAS DE SISTEMA DE CUPONES 🎟️
 // ==========================================
-app.post('/api/cupones', authenticate, allowRoles('admin', 'maestro'), async (req, res) => {
+app.post('/api/cupones', authenticate, allowRoles('admin'), async (req, res) => {
   try {
     const { codigo, descuento } = req.body;
     if (typeof codigo !== 'string' || !/^[A-Z0-9_-]{3,32}$/i.test(codigo.trim()) || !Number.isInteger(descuento) || descuento < 1 || descuento > 100) return res.status(400).json({ error: 'Datos del cupón inválidos' });
@@ -424,7 +444,7 @@ app.post('/api/cupones/registrar-uso', authenticate, allowRoles('admin'), async 
 // ==========================================
 app.get('/api/usuarios', authenticate, allowRoles('admin'), async (req, res) => {
   try {
-    const usuarios = await User.find().select('-password').sort({ fechaRegistro: -1 });
+    const usuarios = await User.find().select('_id nombre email empresa rol fechaRegistro').sort({ fechaRegistro: -1 }).limit(100);
     res.json(usuarios);
   } catch (error) { 
     res.status(500).json({ error: 'Error al obtener la lista de usuarios' }); 

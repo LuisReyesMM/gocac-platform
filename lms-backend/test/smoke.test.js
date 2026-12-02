@@ -1,5 +1,6 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
 process.env.JWT_SECRET = 'test-only-not-a-production-secret-1234567890';
 process.env.DEMO_MODE = 'true';
 delete process.env.STRIPE_SECRET_KEY;
@@ -45,4 +46,14 @@ test('login endpoint rate limits repeated invalid requests', async () => {
   }
   assert.equal(statuses.at(-1), 429);
   assert.ok(statuses.slice(0, 10).every(status => status === 400));
+});
+
+test('production refuses to start with demo mode enabled', () => {
+  const child = spawnSync(process.execPath, ['-e', "process.env.NODE_ENV='production'; process.env.DEMO_MODE='true'; process.env.JWT_SECRET='test-only-not-a-production-secret-1234567890'; require('./index')"], {
+    cwd: process.cwd(),
+    env: { ...process.env, NODE_ENV: 'production', DEMO_MODE: 'true' },
+    encoding: 'utf8'
+  });
+  assert.notEqual(child.status, 0);
+  assert.match(child.stderr, /DEMO_MODE no puede habilitarse en producción/);
 });

@@ -14,7 +14,7 @@ async function authenticate(req, res, next) {
     return res.status(401).json({ error: 'Sesión inválida' });
   }
   try {
-    req.user = await User.findById(claims.id).select('-password');
+    req.user = await User.findById(claims.id).select('nombre email rol cursosComprados progreso');
     if (!req.user) return res.status(401).json({ error: 'Usuario no encontrado' });
     next();
   } catch (error) { next(error); }

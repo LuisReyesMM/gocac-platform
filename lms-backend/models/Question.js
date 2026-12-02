@@ -36,4 +36,6 @@ const questionSchema = new mongoose.Schema({
   }
 });
 
+questionSchema.index({ cursoId: 1, fechaCreacion: -1 });
+
 module.exports = mongoose.model('Question', questionSchema);

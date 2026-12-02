@@ -1,5 +1,5 @@
 import { apiFetch } from '../api';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 
 const CourseDetail = () => {
@@ -15,6 +15,8 @@ const CourseDetail = () => {
   const [codigoInput, setCodigoInput] = useState('');
   const [cuponAplicado, setCuponAplicado] = useState(null);
   const [errorCupon, setErrorCupon] = useState('');
+  const checkoutKeyRef = useRef(null);
+  useEffect(() => { checkoutKeyRef.current = null; }, [id]);
   
   const precioBase = Number.isFinite(curso?.price) ? curso.price : 0;
 
@@ -40,8 +42,10 @@ const CourseDetail = () => {
       });
       const data = await res.json();
       if (res.ok) {
+        checkoutKeyRef.current = null;
         setCuponAplicado(data);
       } else {
+        checkoutKeyRef.current = null;
         setErrorCupon(data.error);
         setCuponAplicado(null);
       }
@@ -64,12 +68,6 @@ const CourseDetail = () => {
     try {
       // 1. Si el cupón hace que el curso sea gratis (100% OFF)
       if (demoMode || precioFinal === 0) {
-        const usuarioId = localStorage.getItem('usuarioId');
-        if (!usuarioId) {
-          navigate('/login');
-          return;
-        }
-
         // Inscribir directo
         const inscripcion = await apiFetch('/api/comprar', {
           method: 'POST',
@@ -83,9 +81,10 @@ const CourseDetail = () => {
         
       } else {
         // 2. Si hay que cobrar algo, usar Stripe con el precio ajustado
+        if (!checkoutKeyRef.current) checkoutKeyRef.current = crypto.randomUUID();
         const res = await apiFetch('/api/create-checkout-session', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'Idempotency-Key': checkoutKeyRef.current },
           body: JSON.stringify({ cursoId: curso._id, codigo: cuponAplicado?.codigo })
         });
         const data = await res.json();
