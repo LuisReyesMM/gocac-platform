@@ -1,0 +1,34 @@
+name: GO CAC dependency security audit
+on:
+  push:
+    branches: ['feature/gocac-finalizacion']
+  pull_request:
+  schedule:
+    - cron: '0 8 * * 1'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Audit frontend dependencies
+        run: npm audit --json > frontend-audit.json || true
+      - name: Audit backend dependencies
+        working-directory: lms-backend
+        run: npm audit --json > ../backend-audit.json || true
+      - name: Summarize findings
+        if: always()
+        run: |
+          node -e "for (const f of ['frontend-audit.json','backend-audit.json']) { try { const a=require('./'+f); console.log(f, JSON.stringify(a.metadata?.vulnerabilities || {})); for (const [n,v] of Object.entries(a.vulnerabilities || {})) console.log(n, v.severity, 'direct='+v.isDirect, 'fix='+JSON.stringify(v.fixAvailable)); } catch { console.log(f, 'audit report unavailable'); } }"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-audit-reports
+          path: |
+            frontend-audit.json
+            backend-audit.json
+          retention-days: 14

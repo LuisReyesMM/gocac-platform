@@ -23,6 +23,15 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
   throw new Error('JWT_SECRET debe tener al menos 32 caracteres');
 }
 const app = express();
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (process.env.NODE_ENV === 'production') res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  next();
+});
 
 // 👇 CONFIGURACIÓN DE CORS ACTUALIZADA 👇
 app.use(cors({
@@ -84,11 +93,13 @@ app.get('/api/health', (req, res) => {
 app.post('/api/auth/register', async (req, res) => {
   try {
     const { nombre, email, password, cargo, empresa } = req.body;
+    if (Buffer.byteLength(nombre) > 120 || Buffer.byteLength(email) > 254 || Buffer.byteLength(cargo || '') > 120 || Buffer.byteLength(empresa || '') > 160) return res.status(400).json({ error: 'Uno o más campos exceden el tamaño permitido' });
     if (typeof nombre !== 'string' || !nombre.trim() || typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof password !== 'string' || password.length < 8 || Buffer.byteLength(password) > 72) return res.status(400).json({ error: 'Datos inválidos; contraseña de al menos 8 caracteres' });
-    let user = await User.findOne({ email });
+    const emailNormalizado = email.trim().toLowerCase();
+    let user = await User.findOne({ email: emailNormalizado });
     if (user) return res.status(400).json({ error: 'Este correo ya se encuentra registrado en el sistema' });
 
-    user = new User({ nombre, email, password, cargo, empresa });
+    user = new User({ nombre: nombre.trim(), email: emailNormalizado, password, cargo, empresa });
     await user.save();
 
     const token = jwt.sign({ id: user._id, rol: user.rol }, process.env.JWT_SECRET, { expiresIn: '7d' });
@@ -102,11 +113,11 @@ app.post('/api/auth/login', async (req, res) => {
   try {
     const { email, password } = req.body;
     if (typeof email !== 'string' || typeof password !== 'string') return res.status(400).json({ error: 'Datos inválidos' });
-    const user = await User.findOne({ email });
-    if (!user) return res.status(400).json({ error: 'Correo o contraseña incorrectos' });
+    const user = await User.findOne({ email: email.trim().toLowerCase() });
+    if (!user) return res.status(401).json({ error: 'Correo o contraseña incorrectos' });
 
     const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) return res.status(400).json({ error: 'Correo o contraseña incorrectos' });
+    if (!isMatch) return res.status(401).json({ error: 'Correo o contraseña incorrectos' });
 
     const token = jwt.sign({ id: user._id, rol: user.rol }, process.env.JWT_SECRET, { expiresIn: '7d' });
     res.json({ token, user: { id: user._id, nombre: user.nombre, email: user.email, rol: user.rol } });
@@ -145,6 +156,7 @@ app.get('/api/cursos/:id', async (req, res) => {
 });
 
 app.get('/api/aula/:id', authenticate, async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: 'Curso inválido' });
   if (!hasCourse(req.user, req.params.id)) return res.status(403).json({ error: 'Inscripción requerida' });
   const curso = await Course.findById(req.params.id);
   if (!curso) return res.sendStatus(404);
@@ -153,6 +165,8 @@ app.get('/api/aula/:id', authenticate, async (req, res) => {
 app.post('/api/progreso/:cursoId', authenticate, async (req, res) => {
   const { cursoId } = req.params;
   const { claseTitulo } = req.body;
+  if (typeof claseTitulo !== 'string' || claseTitulo.length > 180) return res.status(400).json({ error: 'Clase inválida' });
+  if (!mongoose.isValidObjectId(cursoId)) return res.status(400).json({ error: 'Curso inválido' });
   if (!hasCourse(req.user, cursoId)) return res.sendStatus(403);
   const curso = await Course.findById(cursoId);
   if (!curso || !titles(curso).includes(claseTitulo)) return res.sendStatus(404);
@@ -176,6 +190,7 @@ app.put('/api/cursos/:id', authenticate, allowRoles('admin', 'maestro'), async (
 app.post('/api/create-checkout-session', authenticate, async (req, res) => {
   try {
     const { cursoId, codigo } = req.body;
+    if (!mongoose.isValidObjectId(cursoId)) return res.status(400).json({ error: 'Curso inválido' });
     if (!stripe || !process.env.STRIPE_WEBHOOK_SECRET) return res.status(503).json({ error: 'Pagos no configurados' });
     const curso = await Course.findById(cursoId);
     if (!curso) return res.status(404).json({ error: 'Curso no encontrado' });
@@ -200,6 +215,7 @@ app.post('/api/create-checkout-session', authenticate, async (req, res) => {
 app.post('/api/comprar', authenticate, async (req, res) => {
   try {
     const { cursoId, codigo } = req.body;
+    if (!mongoose.isValidObjectId(cursoId)) return res.status(400).json({ error: 'Curso inválido' });
     const curso = await Course.findById(cursoId);
     if (!curso) return res.status(404).json({ error: 'Curso no encontrado' });
     const cupon = typeof codigo === 'string' && await Coupon.findOne({ codigo: codigo.trim().toUpperCase(), activo: true });
@@ -286,6 +302,7 @@ app.get('/api/quizzes/:cursoId/:claseTitulo', authenticate, async (req, res) => 
 });
 
 app.post('/api/quizzes/:id/calificar', authenticate, async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: 'Evaluación inválida' });
   const quiz = await Quiz.findById(req.params.id);
   if (!quiz) return res.sendStatus(404);
   if (!hasCourse(req.user, quiz.cursoId)) return res.sendStatus(403);
@@ -301,6 +318,7 @@ app.post('/api/quizzes/:id/calificar', authenticate, async (req, res) => {
 app.get('/api/certificados/comprobar/:cursoId', authenticate, async (req, res) => {
   try {
     const cursoId = req.params.cursoId;
+    if (!mongoose.isValidObjectId(cursoId)) return res.status(400).json({ error: 'Curso inválido' });
     const curso = await Course.findById(cursoId);
     if (!curso) return res.status(404).json({ error: 'Curso no encontrado' });
     if (!hasCourse(req.user, cursoId)) return res.sendStatus(403);
@@ -314,7 +332,9 @@ app.get('/api/certificados/comprobar/:cursoId', authenticate, async (req, res) =
 // ==========================================
 app.post('/api/cupones', authenticate, allowRoles('admin', 'maestro'), async (req, res) => {
   try {
-    const nuevoCupon = new Coupon(req.body);
+    const { codigo, descuento } = req.body;
+    if (typeof codigo !== 'string' || !/^[A-Z0-9_-]{3,32}$/i.test(codigo.trim()) || !Number.isInteger(descuento) || descuento < 1 || descuento > 100) return res.status(400).json({ error: 'Datos del cupón inválidos' });
+    const nuevoCupon = new Coupon({ codigo: codigo.trim().toUpperCase(), descuento });
     await nuevoCupon.save();
     res.status(201).json(nuevoCupon);
   } catch (error) {
@@ -334,7 +354,8 @@ app.get('/api/cupones', authenticate, allowRoles('admin', 'maestro'), async (req
 app.post('/api/cupones/validar', async (req, res) => {
   try {
     const { codigo } = req.body;
-    const cupon = await Coupon.findOne({ codigo: codigo.toUpperCase(), activo: true });
+    if (typeof codigo !== 'string' || !/^[A-Z0-9_-]{3,32}$/i.test(codigo.trim())) return res.status(400).json({ error: 'Código de cupón inválido' });
+    const cupon = await Coupon.findOne({ codigo: codigo.trim().toUpperCase(), activo: true });
     if (!cupon) return res.status(404).json({ error: 'Cupón inválido o expirado' });
     res.json({ descuento: cupon.descuento, codigo: cupon.codigo });
   } catch (error) {
@@ -366,8 +387,13 @@ app.get('/api/usuarios', authenticate, allowRoles('admin'), async (req, res) => 
 app.put('/api/usuarios/rol', authenticate, allowRoles('admin'), async (req, res) => {
   try {
     const { usuarioId, nuevoRol } = req.body;
+    if (!mongoose.isValidObjectId(usuarioId)) return res.status(400).json({ error: 'Identificador de usuario inválido' });
     if (!['alumno', 'maestro', 'admin'].includes(nuevoRol)) return res.status(400).json({ error: 'Rol inválido' });
     if (String(req.user._id) === usuarioId) return res.status(400).json({ error: 'No puedes cambiar tu propio rol' });
+    if (nuevoRol !== 'admin') {
+      const target = await User.findById(usuarioId).select('rol');
+      if (target?.rol === 'admin' && await User.countDocuments({ rol: 'admin' }) <= 1) return res.status(409).json({ error: 'No se puede retirar el último administrador' });
+    }
     const usuarioActualizado = await User.findByIdAndUpdate(
       usuarioId,
       { rol: nuevoRol },

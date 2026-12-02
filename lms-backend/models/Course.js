@@ -5,7 +5,7 @@ const courseSchema = new mongoose.Schema({
   title: { type: String, required: true },
   description: { type: String, required: false }, // ¡Nuevo!
   category: { type: String, required: false },    // ¡Nuevo!
-  price: { type: Number, required: false },       // ¡Nuevo!
+  price: { type: Number, required: false, min: 0 },       // ¡Nuevo!
   partnerName: { type: String, required: true },
   partnerLogo: { type: String, required: false },
   image: { type: String, required: true },        // El guardia espera exactamente "image"

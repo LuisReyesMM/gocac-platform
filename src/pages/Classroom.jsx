@@ -169,10 +169,16 @@ const Classroom = () => {
   const curso100PorcientoTerminado = totalClasesDelCurso > 0 && clasesAprobadas.length >= totalClasesDelCurso;
 
   const obtenerEnlaceSeguro = (url) => {
-    if (!url) return '';
-    if (url.includes('youtube.com/watch?v=')) return url.replace('youtube.com/watch?v=', 'youtube.com/embed/').split('&')[0];
-    if (url.includes('youtu.be/')) return url.replace('youtu.be/', 'youtube.com/embed/').split('?')[0];
-    return url;
+    if (!url || typeof url !== 'string') return '';
+    let videoId = '';
+    try {
+      const parsed = new URL(url);
+      if (parsed.hostname === 'www.youtube.com' || parsed.hostname === 'youtube.com') {
+        if (parsed.pathname === '/watch') videoId = parsed.searchParams.get('v') || '';
+        else if (parsed.pathname.startsWith('/embed/')) videoId = parsed.pathname.split('/')[2] || '';
+      } else if (parsed.hostname === 'youtu.be') videoId = parsed.pathname.slice(1).split('/')[0];
+    } catch { return ''; }
+    return /^[A-Za-z0-9_-]{11}$/.test(videoId) ? 'https://www.youtube-nocookie.com/embed/' + videoId : '';
   };
 
   if (cargando) return (
