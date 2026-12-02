@@ -3,6 +3,7 @@
 **Fecha:** 2 de diciembre de 2026  
 **Repositorio:** `LuisReyesMM/gocac-platform`  
 **Rama revisada:** `feature/gocac-finalizacion`  
+**Commit auditado:** `bc1f8b4f5ecb3bb22deebd25e51370b12cad5388`  
 **Alcance:** inspección estática de código versionado y resultados de GitHub Actions. No se tuvo acceso a secretos, paneles de hosting, Stripe Dashboard ni datos de MongoDB.
 
 ## Resumen ejecutivo
@@ -14,7 +15,7 @@ La aplicación ya tiene autenticación JWT en middleware, autorización por role
 ## Hallazgos y acciones
 
 ### 1. Pagos y Stripe
-- **Corregido en esta revisión:** el modo demostración queda bloqueado al iniciar en `NODE_ENV=production`; el backend contrasta el importe cobrado en Checkout con el importe esperado incluido por el servidor en los metadatos firmados; valida el modo live/test y rechaza sesiones que no coincidan; la creación de Checkout usa una clave de idempotencia derivada del usuario, curso y clave de intento del cliente.
+- **Corregido en esta revisión:** el modo demostración queda bloqueado al iniciar en `NODE_ENV=production`; el backend contrasta el importe cobrado en Checkout con el importe esperado incluido por el servidor en los metadatos firmados; valida el modo live/test; bloquea claves Stripe de prueba y modo demo en producción; la creación de Checkout usa una clave de idempotencia derivada del usuario, curso y clave de intento del cliente. El frontend permite el encabezado de idempotencia en CORS.
 - **Corregido en esta revisión:** los cupones solo pueden ser creados por administradores; los canjes gratuitos con cupón activo actualizan el contador de usos cuando se añade una inscripción nueva.
 - **Pendiente alto:** no existe un libro de pagos persistente que relacione orden, sesión, PaymentIntent, reembolsos, contracargos y estado de acceso. La inscripción con `$addToSet` evita duplicar el curso ante webhooks repetidos, pero no proporciona conciliación financiera ni revocación automática por reembolso.
 - **Pendiente:** probar firmas válidas/ inválidas, eventos repetidos, pagos fallidos, pagos asíncronos y cambios de precio con Stripe CLI en modo de prueba. No se han probado credenciales reales.
@@ -46,7 +47,7 @@ La aplicación ya tiene autenticación JWT en middleware, autorización por role
 
 - Auditoría de dependencias frontend: 0 vulnerabilidades en la ejecución verificada.
 - Auditoría de dependencias backend: 0 vulnerabilidades en la ejecución verificada.
-- Pruebas backend: 14/14 aprobadas antes de esta revisión; la nueva prueba de bloqueo de modo demo en producción debe pasar en la siguiente ejecución CI.
+- Pruebas backend: 17/17 aprobadas, incluyendo bloqueo de modo demo en producción, rechazo de claves Stripe de prueba y preflight CORS para idempotencia.
 - Build y lint del frontend: correctos en la ejecución verificada.
 
 ## Siguiente secuencia recomendada
