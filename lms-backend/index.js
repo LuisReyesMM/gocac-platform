@@ -293,9 +293,11 @@ app.get('/api/preguntas/curso/:cursoId', authenticate, async (req, res) => {
   } catch (error) { res.status(500).json({ error: 'Error al obtener las preguntas del foro' }); }
 });
 
-app.post('/api/preguntas/:preguntaId/responder', authenticate, async (req, res) => {
+app.post('/api/preguntas/:preguntaId/responder', authenticate, forumLimiter, async (req, res) => {
   try {
-    const { textoRespuesta } = req.body;
+    const { textoRespuesta } = req.body || {};
+    if (!mongoose.isValidObjectId(req.params.preguntaId)) return res.status(400).json({ error: 'Pregunta inválida' });
+    if (typeof textoRespuesta !== 'string' || !textoRespuesta.trim() || textoRespuesta.length > 2000) return res.status(400).json({ error: 'Respuesta inválida' });
     const pregunta = await Question.findById(req.params.preguntaId);
     if (!pregunta) return res.status(404).json({ error: 'Pregunta no encontrada' });
     if (!hasCourse(req.user, pregunta.cursoId)) return res.sendStatus(403);
@@ -336,6 +338,7 @@ app.post('/api/quizzes', authenticate, allowRoles('admin', 'maestro'), async (re
 
 app.get('/api/quizzes/:cursoId/:claseTitulo', authenticate, async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.cursoId) || req.params.claseTitulo.length > 180) return res.status(400).json({ error: 'Evaluación inválida' });
     if (!hasCourse(req.user, req.params.cursoId)) return res.sendStatus(403);
     const quiz = await Quiz.findOne({ cursoId: req.params.cursoId, claseTitulo: req.params.claseTitulo });
     if (!quiz) return res.status(404).json({ message: 'No hay examen para esta clase' });
@@ -433,13 +436,14 @@ app.put('/api/usuarios/rol', authenticate, allowRoles('admin'), async (req, res)
     const { usuarioId, nuevoRol } = req.body;
     if (!mongoose.isValidObjectId(usuarioId)) return res.status(400).json({ error: 'Identificador de usuario inválido' });
     if (!['alumno', 'maestro', 'admin'].includes(nuevoRol)) return res.status(400).json({ error: 'Rol inválido' });
-    if (String(req.user._id) === usuarioId) return res.status(400).json({ error: 'No puedes cambiar tu propio rol' });
+    const targetId = new mongoose.Types.ObjectId(usuarioId);
+    if (String(req.user._id) === targetId.toString()) return res.status(400).json({ error: 'No puedes cambiar tu propio rol' });
     if (nuevoRol !== 'admin') {
-      const target = await User.findById(usuarioId).select('rol');
+      const target = await User.findById(targetId).select('rol');
       if (target?.rol === 'admin' && await User.countDocuments({ rol: 'admin' }) <= 1) return res.status(409).json({ error: 'No se puede retirar el último administrador' });
     }
     const usuarioActualizado = await User.findByIdAndUpdate(
-      usuarioId,
+      targetId,
       { rol: nuevoRol },
       { new: true, runValidators: true }
     ).select('-password');
