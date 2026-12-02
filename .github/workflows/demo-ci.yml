@@ -17,7 +17,9 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run lint
+      - run: npm audit --audit-level=low
       - run: npm ci
         working-directory: lms-backend
       - run: npm test
+      - run: npm audit --audit-level=low
         working-directory: lms-backend

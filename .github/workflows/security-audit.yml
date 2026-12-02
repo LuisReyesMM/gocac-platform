@@ -20,10 +20,10 @@ jobs:
       - name: Audit backend dependencies
         working-directory: lms-backend
         run: npm audit --json > ../backend-audit.json || true
-      - name: Summarize findings
+      - name: Summarize and enforce clean audits
         if: always()
         run: |
-          node -e "for (const f of ['frontend-audit.json','backend-audit.json']) { try { const a=require('./'+f); console.log(f, JSON.stringify(a.metadata?.vulnerabilities || {})); for (const [n,v] of Object.entries(a.vulnerabilities || {})) console.log(n, v.severity, 'direct='+v.isDirect, 'fix='+JSON.stringify(v.fixAvailable)); } catch { console.log(f, 'audit report unavailable'); } }"
+          node -e "let failed=false; for (const f of ['frontend-audit.json','backend-audit.json']) { try { const a=require('./'+f); const v=a.metadata?.vulnerabilities || {}; console.log(f, JSON.stringify(v)); for (const [n,p] of Object.entries(a.vulnerabilities || {})) console.log(n, p.severity, 'direct='+p.isDirect, 'fix='+JSON.stringify(p.fixAvailable)); if ((v.total || 0) > 0) failed=true; } catch { console.log(f, 'audit report unavailable'); failed=true; } } if (failed) process.exit(1);"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

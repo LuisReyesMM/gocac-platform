@@ -5,7 +5,9 @@ const quizSchema = new mongoose.Schema({
   cursoId: { 
     type: mongoose.Schema.Types.ObjectId, 
     ref: 'Course', 
-    required: true 
+    required: true,
+    trim: true,
+    maxlength: 180
   },
   // ¿En qué clase exacta va a aparecer el test?
   claseTitulo: { 
@@ -15,9 +17,9 @@ const quizSchema = new mongoose.Schema({
   // La lista de preguntas del examen
   preguntas: [
     {
-      preguntaTexto: { type: String, required: true },
-      opciones: [{ type: String, required: true }], // Ej: ["Opcion A", "Opcion B", "Opcion C"]
-      respuestaCorrectaIndex: { type: Number, required: true } // 0, 1, 2 o 3 para saber cuál es la buena
+      preguntaTexto: { type: String, required: true, trim: true, maxlength: 500 },
+      opciones: [{ type: String, required: true, trim: true, maxlength: 160 }], // Ej: ["Opcion A", "Opcion B", "Opcion C"]
+      respuestaCorrectaIndex: { type: Number, required: true, min: 0, validate: Number.isInteger } // 0, 1, 2 o 3 para saber cuál es la buena
     }
   ],
   fechaCreacion: { 

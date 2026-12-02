@@ -13,7 +13,9 @@ const questionSchema = new mongoose.Schema({
   },
   texto: { 
     type: String, 
-    required: true 
+    required: true,
+    trim: true,
+    maxlength: 2000
   },
   imagenUrl: { 
     type: String, 
@@ -24,7 +26,7 @@ const questionSchema = new mongoose.Schema({
     {
       autor: String, // Guardará el nombre de quien responde (alumno o maestro)
       rol: { type: String, default: 'alumno' }, 
-      textoRespuesta: String,
+      textoRespuesta: { type: String, trim: true, maxlength: 2000 },
       fecha: { type: Date, default: Date.now }
     }
   ],

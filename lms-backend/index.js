@@ -30,6 +30,7 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
   throw new Error('JWT_SECRET debe tener al menos 32 caracteres');
 }
 const app = express();
+if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -285,6 +286,7 @@ app.post('/api/preguntas', authenticate, forumLimiter, (req, res) => {
 
 app.get('/api/preguntas/curso/:cursoId', authenticate, async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.cursoId)) return res.status(400).json({ error: 'Curso inválido' });
     if (!hasCourse(req.user, req.params.cursoId)) return res.sendStatus(403);
     const preguntas = await Question.find({ cursoId: req.params.cursoId }).sort({ fechaCreacion: -1 });
     res.json(preguntas);
@@ -308,10 +310,25 @@ app.post('/api/preguntas/:preguntaId/responder', authenticate, async (req, res) 
 // ==========================================
 app.post('/api/quizzes', authenticate, allowRoles('admin', 'maestro'), async (req, res) => {
   try {
-    const curso = await Course.findById(req.body.cursoId);
+    const { cursoId, claseTitulo, preguntas } = req.body || {};
+    if (!mongoose.isValidObjectId(cursoId) || typeof claseTitulo !== 'string' || !claseTitulo.trim() || claseTitulo.length > 180 ||
+        !Array.isArray(preguntas) || preguntas.length < 1 || preguntas.length > 50) return res.status(400).json({ error: 'Datos de evaluación inválidos' });
+    const preguntasValidas = preguntas.every(p => p && typeof p.preguntaTexto === 'string' && p.preguntaTexto.trim() && p.preguntaTexto.length <= 500 &&
+      Array.isArray(p.opciones) && p.opciones.length >= 2 && p.opciones.length <= 6 &&
+      p.opciones.every(o => typeof o === 'string' && o.trim() && o.length <= 160) &&
+      Number.isInteger(p.respuestaCorrectaIndex) && p.respuestaCorrectaIndex >= 0 && p.respuestaCorrectaIndex < p.opciones.length);
+    if (!preguntasValidas) return res.status(400).json({ error: 'Una o más preguntas o respuestas son inválidas' });
+    const curso = await Course.findById(cursoId);
     if (!curso || (req.user.rol !== 'admin' && String(curso.instructorId) !== String(req.user._id))) return res.sendStatus(403);
-    if (!titles(curso).includes(req.body.claseTitulo)) return res.sendStatus(400);
-    const nuevoQuiz = new Quiz(req.body);
+    const tituloNormalizado = claseTitulo.trim();
+    if (!titles(curso).includes(tituloNormalizado)) return res.sendStatus(400);
+    if (await Quiz.exists({ cursoId, claseTitulo: tituloNormalizado })) return res.status(409).json({ error: 'Esta clase ya tiene una evaluación' });
+    const preguntasLimpias = preguntas.map(p => ({
+      preguntaTexto: p.preguntaTexto.trim(),
+      opciones: p.opciones.map(o => o.trim()),
+      respuestaCorrectaIndex: p.respuestaCorrectaIndex
+    }));
+    const nuevoQuiz = new Quiz({ cursoId, claseTitulo: tituloNormalizado, preguntas: preguntasLimpias });
     await nuevoQuiz.save();
     res.status(201).json(nuevoQuiz);
   } catch (error) { res.status(500).json({ error: 'Error interno al crear la evaluación' }); }
@@ -391,7 +408,9 @@ app.post('/api/cupones/validar', couponLimiter, async (req, res) => {
 app.post('/api/cupones/registrar-uso', authenticate, allowRoles('admin'), async (req, res) => {
   try {
     const { codigo } = req.body;
-    await Coupon.findOneAndUpdate({ codigo }, { $inc: { usos: 1 } });
+    if (typeof codigo !== 'string' || !/^[A-Z0-9_-]{3,32}$/i.test(codigo.trim())) return res.status(400).json({ error: 'Código de cupón inválido' });
+    const updated = await Coupon.findOneAndUpdate({ codigo: codigo.trim().toUpperCase() }, { $inc: { usos: 1 } });
+    if (!updated) return res.status(404).json({ error: 'Cupón no encontrado' });
     res.json({ mensaje: 'Uso registrado' });
   } catch (error) {
     res.status(500).json({ error: 'Error al registrar uso' });

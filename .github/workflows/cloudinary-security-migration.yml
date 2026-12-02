@@ -5,6 +5,9 @@ on:
     paths:
       - 'lms-backend/package.json'
       - 'lms-backend/middleware/upload.js'
+      - 'lms-backend/index.js'
+      - 'lms-backend/models/**'
+      - 'lms-backend/test/**'
       - '.github/workflows/cloudinary-security-migration.yml'
 permissions:
   contents: write
@@ -25,12 +28,23 @@ jobs:
       - name: Apply compatible backend security updates
         working-directory: lms-backend
         run: npm audit fix
+      - name: Verify frontend dependencies
+        run: npm ci
+      - name: Build frontend
+        run: npm run build
+      - name: Lint frontend
+        run: npm run lint
+      - name: Verify frontend audit
+        run: npm audit
       - name: Verify backend dependencies
         working-directory: lms-backend
         run: npm ci
       - name: Run backend tests
         working-directory: lms-backend
         run: npm test
+      - name: Verify backend audit
+        working-directory: lms-backend
+        run: npm audit
       - name: Record remaining dependency advisories
         working-directory: lms-backend
         run: npm audit --json > audit-report.json || true
