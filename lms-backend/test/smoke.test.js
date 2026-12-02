@@ -70,3 +70,13 @@ test('CORS preflight allows Stripe checkout idempotency header', async () => {
   assert.equal(response.status, 204);
   assert.match(response.headers.get('access-control-allow-headers') || '', /Idempotency-Key/i);
 });
+
+test('production refuses Stripe test keys', () => {
+  const child = spawnSync(process.execPath, ['-e', "process.env.NODE_ENV='production'; process.env.DEMO_MODE='false'; process.env.STRIPE_SECRET_KEY='sk_test_placeholder'; process.env.JWT_SECRET='test-only-not-a-production-secret-1234567890'; require('./index')"], {
+    cwd: process.cwd(),
+    env: { ...process.env, NODE_ENV: 'production', DEMO_MODE: 'false', STRIPE_SECRET_KEY: 'sk_test_placeholder' },
+    encoding: 'utf8'
+  });
+  assert.notEqual(child.status, 0);
+  assert.match(child.stderr, /Producción requiere una clave secreta Stripe de modo live/);
+});

@@ -27,6 +27,7 @@ const forumLimiter = rateLimit({ ...limiterOptions, limit: 10 });
 const quizLimiter = rateLimit({ ...limiterOptions, limit: 20 });
 const progressLimiter = rateLimit({ ...limiterOptions, limit: 60 });
 if (process.env.NODE_ENV === 'production' && demoMode) throw new Error('DEMO_MODE no puede habilitarse en producción');
+if (process.env.NODE_ENV === 'production' && process.env.STRIPE_SECRET_KEY && !/^(sk|rk)_live_/.test(process.env.STRIPE_SECRET_KEY)) throw new Error('Producción requiere una clave secreta Stripe de modo live');
 if (demoMode && process.env.STRIPE_SECRET_KEY && !/^(sk|rk)_test_/.test(process.env.STRIPE_SECRET_KEY)) throw new Error('La demostración requiere claves Stripe de prueba');
 
 const { authenticate, allowRoles } = require('./middleware/auth');
