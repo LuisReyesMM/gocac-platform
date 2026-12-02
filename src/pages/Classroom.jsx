@@ -26,13 +26,17 @@ const Classroom = () => {
   const [modalCertificado, setModalCertificado] = useState(false);
 
   useEffect(() => {
+    setCurso(null);
+    setClaseActiva(null);
+    setCargando(true);
+    setClasesAprobadas([]);
     apiFetch(`/api/aula/${id}`)
       .then(respuesta => { if (!respuesta.ok) throw new Error('Inscripción requerida'); return respuesta.json(); })
       .then(({ curso: datos, completadas }) => {
         setClasesAprobadas(completadas || []);
         setCurso(datos);
         if (datos.modulos && datos.modulos.length > 0) {
-          setClaseActiva(datos.modulos[0].clases[0]);
+          setClaseActiva(datos.modulos.flatMap(m => m.clases || [])[0] || null);
         }
         setCargando(false);
       })
@@ -43,7 +47,6 @@ const Classroom = () => {
 
     cargarPreguntas();
     
-    setCurso(null);
   }, [id]);
 
   useEffect(() => {

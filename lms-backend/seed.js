@@ -1,4 +1,5 @@
 require('dotenv').config();
+throw new Error('Seed antiguo deshabilitado: no eliminar datos de cursos.');
 const mongoose = require('mongoose');
 const Course = require('./models/Course');
 

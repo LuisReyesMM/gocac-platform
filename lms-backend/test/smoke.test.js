@@ -1,0 +1,34 @@
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+process.env.JWT_SECRET = 'test-only-not-a-production-secret-1234567890';
+process.env.DEMO_MODE = 'true';
+delete process.env.STRIPE_SECRET_KEY;
+delete process.env.STRIPE_WEBHOOK_SECRET;
+const app = require('../index');
+let server, base;
+before(async () => {
+  server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  base = 'http://127.0.0.1:' + server.address().port;
+});
+after(async () => { if (server) await new Promise(resolve => server.close(resolve)); });
+test('demo configuration', async () => {
+  const r = await fetch(base + '/api/config');
+  assert.equal(r.status, 200); assert.equal((await r.json()).demoMode, true);
+});
+test('health unavailable without database', async () => {
+  assert.equal((await fetch(base + '/api/health')).status, 503);
+});
+for (const [method, path] of [['GET','/api/usuarios'],['GET','/api/instructor/cursos'],['POST','/api/cursos'],['POST','/api/comprar'],['GET','/api/aula/123'],['POST','/api/progreso/123'],['POST','/api/quizzes/123/calificar'],['GET','/api/certificados/comprobar/123']]) {
+  test(method + ' ' + path + ' rejects unauthenticated requests', async () => {
+    assert.equal((await fetch(base + path, {method})).status, 401);
+  });
+}
+test('invalid token rejected', async () => {
+  assert.equal((await fetch(base + '/api/usuarios', {headers:{Authorization:'Bearer invalid'}})).status,401);
+});
+test('invalid registration rejected without database', async () => {
+  assert.equal((await fetch(base + '/api/auth/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:{bad:true},password:'x'})})).status,400);
+});
+test('unconfigured Stripe webhook fails closed', async () => {
+  assert.equal((await fetch(base + '/api/stripe/webhook',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,503);
+});

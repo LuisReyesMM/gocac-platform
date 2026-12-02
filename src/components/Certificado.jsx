@@ -39,7 +39,7 @@ const Certificado = ({ nombreAlumno, nombreCurso }) => {
 
   return (
     <div className="flex flex-col items-center mt-8 p-6 bg-white border border-gray-200 rounded-xl shadow-lg animate-fade-in">
-      <h3 className="text-2xl font-bold text-green-600 mb-4">🎓 ¡Aprobaste! Tu certificado oficial está listo</h3>
+      <h3 className="text-2xl font-bold text-green-600 mb-4">🎓 ¡Aprobaste! Tu constancia de demostración está lista</h3>
       
       {/* Contenedor Oculto/Visible del Certificado */}
       <div className="overflow-x-auto w-full flex justify-center mb-6 border-4 border-gray-100 p-4 bg-gray-50 rounded-lg">
@@ -55,7 +55,7 @@ const Certificado = ({ nombreAlumno, nombreCurso }) => {
           
           <div className="text-center z-10">
             <h1 className="text-6xl font-extrabold text-blue-900 tracking-widest uppercase mb-2">GOCAC</h1>
-            <p className="text-2xl text-gray-500 tracking-widest uppercase mb-12">Certificado de Finalización</p>
+            <p className="text-2xl text-gray-500 tracking-widest uppercase mb-12">Constancia de demostración — sin acreditación oficial</p>
             
             <p className="text-xl text-gray-700 mb-4">Se otorga el presente certificado a:</p>
             <h2 className="text-5xl font-bold text-gray-900 mb-8 italic border-b-2 border-gray-300 pb-2 inline-block px-12">

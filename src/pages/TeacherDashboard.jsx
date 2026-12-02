@@ -36,7 +36,7 @@ const TeacherDashboard = () => {
 
   const cargarCursos = async () => {
     try {
-      const res = await apiFetch('/api/cursos');
+      const res = await apiFetch('/api/instructor/cursos');
       if (res.ok) setCursos(await res.json());
     } catch (error) { console.error("Error al cargar cursos:", error); }
   };

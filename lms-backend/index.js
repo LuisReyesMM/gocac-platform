@@ -84,6 +84,7 @@ app.get('/api/health', (req, res) => {
 app.post('/api/auth/register', async (req, res) => {
   try {
     const { nombre, email, password, cargo, empresa } = req.body;
+    if (typeof nombre !== 'string' || !nombre.trim() || typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof password !== 'string' || password.length < 8 || Buffer.byteLength(password) > 72) return res.status(400).json({ error: 'Datos inválidos; contraseña de al menos 8 caracteres' });
     let user = await User.findOne({ email });
     if (user) return res.status(400).json({ error: 'Este correo ya se encuentra registrado en el sistema' });
 
@@ -100,6 +101,7 @@ app.post('/api/auth/register', async (req, res) => {
 app.post('/api/auth/login', async (req, res) => {
   try {
     const { email, password } = req.body;
+    if (typeof email !== 'string' || typeof password !== 'string') return res.status(400).json({ error: 'Datos inválidos' });
     const user = await User.findOne({ email });
     if (!user) return res.status(400).json({ error: 'Correo o contraseña incorrectos' });
 
@@ -131,6 +133,9 @@ app.post('/api/cursos', authenticate, allowRoles('admin', 'maestro'), async (req
   } catch (error) { res.status(500).json({ error: 'Error interno al guardar el curso' }); }
 });
 
+app.get('/api/instructor/cursos', authenticate, allowRoles('admin', 'maestro'), async (req, res) => {
+  res.json(await Course.find(req.user.rol === 'admin' ? {} : { instructorId: req.user._id }));
+});
 app.get('/api/cursos/:id', async (req, res) => {
   try {
     const curso = await Course.findById(req.params.id); 
@@ -156,7 +161,7 @@ app.post('/api/progreso/:cursoId', authenticate, async (req, res) => {
 });
 app.put('/api/cursos/:id', authenticate, allowRoles('admin', 'maestro'), async (req, res) => {
   try {
-    const { instructorId, _id, ...changes } = req.body;
+    const changes = Object.fromEntries(['title','description','category','price','partnerName','partnerLogo','image','type','modulos'].filter(k => Object.hasOwn(req.body,k)).map(k => [k,req.body[k]]));
     const filter = { _id: req.params.id };
     if (req.user.rol !== 'admin') filter.instructorId = req.user._id;
     const cursoActualizado = await Course.findOneAndUpdate(filter, changes, { new: true, runValidators: true });
@@ -337,7 +342,7 @@ app.post('/api/cupones/validar', async (req, res) => {
   }
 });
 
-app.post('/api/cupones/registrar-uso', authenticate, async (req, res) => {
+app.post('/api/cupones/registrar-uso', authenticate, allowRoles('admin'), async (req, res) => {
   try {
     const { codigo } = req.body;
     await Coupon.findOneAndUpdate({ codigo }, { $inc: { usos: 1 } });
@@ -380,7 +385,10 @@ app.put('/api/usuarios/rol', authenticate, allowRoles('admin'), async (req, res)
 // ==========================================
 // INICIO DEL SERVIDOR (Siempre al final)
 // ==========================================
-const PORT = process.env.PORT || 5000;
- mongoose.connect(process.env.MONGO_URI).then(() => {
-  app.listen(PORT, () => console.log(`GO CAC API en puerto ${PORT}`));
-}).catch(() => { console.error('No fue posible conectar a MongoDB'); process.exit(1); });
+if (require.main === module) {
+  const PORT = process.env.PORT || 5000;
+  mongoose.connect(process.env.MONGO_URI).then(() => {
+    app.listen(PORT, () => console.log('GO CAC API en puerto ' + PORT));
+  }).catch(() => { console.error('No fue posible conectar a MongoDB'); process.exit(1); });
+}
+module.exports = app;
