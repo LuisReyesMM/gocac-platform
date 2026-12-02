@@ -57,6 +57,8 @@ app.use(cors({
 
 // Stripe exige el cuerpo original para verificar la firma.
 async function grantPaidCourseAccess(payment) {
+  if (payment.amountRefunded > 0 || ['refunded', 'partially_refunded', 'disputed', 'chargeback_lost'].includes(payment.status)) return;
+  if (!await Course.exists({ _id: payment.courseId })) throw new Error('Curso de la orden no encontrado');
   const result = await User.updateOne(
     { _id: payment.userId },
     { $addToSet: { cursosComprados: payment.courseId } }
@@ -121,24 +123,29 @@ async function handleCheckoutSession(session) {
       (payment.stripeCheckoutSessionId && payment.stripeCheckoutSessionId !== session.id)) {
     throw new Error('La sesión de Stripe no coincide con la orden');
   }
+  if (['refunded', 'partially_refunded', 'disputed', 'chargeback_lost'].includes(payment.status) || payment.amountRefunded > 0) return;
 
   const paymentIntentId = typeof session.payment_intent === 'string'
     ? session.payment_intent
     : session.payment_intent?.id;
   const updated = await Payment.findOneAndUpdate(
-    { _id: payment._id, status: { $in: ['pending', 'paid'] } },
+    { _id: payment._id, status: 'pending' },
     {
       $set: {
         status: 'paid',
         stripeCheckoutSessionId: session.id,
         ...(paymentIntentId ? { stripePaymentIntentId: paymentIntentId } : {}),
-        paidAt: payment.paidAt || new Date()
+        paidAt: new Date()
       }
     },
     { new: true }
   );
-  if (!updated && payment.status !== 'paid') throw new Error('No fue posible confirmar la orden');
-  await grantPaidCourseAccess(updated || payment);
+  if (updated && payment.couponCode) {
+    await Coupon.updateOne({ codigo: payment.couponCode }, { $inc: { usos: 1 } });
+  }
+  const confirmedPayment = updated || await Payment.findById(payment._id);
+  if (!confirmedPayment || confirmedPayment.status !== 'paid') return;
+  await grantPaidCourseAccess(confirmedPayment);
 }
 
 async function handleStripeEvent(event) {
@@ -157,32 +164,7 @@ async function handleStripeEvent(event) {
   }
 
   if (event.type === 'charge.refunded') {
-    const charge = event.data.object;
-    const paymentIntentId = typeof charge.payment_intent === 'string'
-      ? charge.payment_intent
-      : charge.payment_intent?.id;
-    if (!paymentIntentId || !Number.isSafeInteger(charge.amount_refunded)) return;
-    const payment = await Payment.findOne({ stripePaymentIntentId: paymentIntentId });
-    if (!payment) throw new Error('Orden asociada al reembolso no encontrada');
-    if (charge.amount_refunded > 0) {
-      const updated = await Payment.findOneAndUpdate(
-        { _id: payment._id, amountRefunded: { $lt: charge.amount_refunded } },
-        {
-          $set: {
-            amountRefunded: charge.amount_refunded,
-            status: charge.amount_refunded >= payment.amount ? 'refunded' : 'partially_refunded',
-            refundedAt: new Date(),
-            stripeChargeId: charge.id
-          },
-          ...(charge.refunds?.data?.length ? {
-            $addToSet: { stripeRefundIds: { $each: charge.refunds.data.map(r => r.id) } }
-          } : {})
-        },
-        { new: true }
-      );
-      // Política GO CAC: cualquier reembolso confirmado retira el acceso inmediatamente.
-      if (updated || payment.amountRefunded > 0) await revokePaidCourseAccess(payment);
-    }
+    await handleRefundedCharge(event.data.object);
     return;
   }
 
@@ -206,6 +188,45 @@ async function handleStripeEvent(event) {
   }
 }
 
+async function handleRefundedCharge(charge) {
+  const paymentIntentId = typeof charge.payment_intent === 'string'
+    ? charge.payment_intent
+    : charge.payment_intent?.id;
+  if (!paymentIntentId || !Number.isSafeInteger(charge.amount_refunded)) return;
+  const payment = await Payment.findOne({ stripePaymentIntentId: paymentIntentId });
+  if (!payment) throw new Error('Orden asociada al reembolso no encontrada');
+  if (charge.amount_refunded > 0) {
+    const updated = await Payment.findOneAndUpdate(
+      { _id: payment._id, amountRefunded: { $lt: charge.amount_refunded } },
+      {
+        $set: {
+          amountRefunded: charge.amount_refunded,
+          status: charge.amount_refunded >= payment.amount ? 'refunded' : 'partially_refunded',
+          refundedAt: new Date(),
+          stripeChargeId: charge.id
+        }
+      },
+      { new: true }
+    );
+    for (const refund of charge.refunds?.data || []) {
+      const existing = await Payment.updateOne(
+        { _id: payment._id, 'refunds.stripeRefundId': refund.id },
+        { $set: { 'refunds.$.status': refund.status, 'refunds.$.amount': refund.amount } }
+      );
+      if (!existing.matchedCount) {
+        await Payment.updateOne(
+          { _id: payment._id },
+          { $addToSet: { stripeRefundIds: refund.id }, $push: { refunds: {
+            stripeRefundId: refund.id, amount: refund.amount, status: refund.status, reason: refund.reason || ''
+          } } }
+        );
+      }
+    }
+    // Política GO CAC: cualquier reembolso confirmado retira el acceso inmediatamente.
+    if (updated || payment.amountRefunded > 0) await revokePaidCourseAccess(payment);
+  }
+}
+
 app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
   if (!stripe || !process.env.STRIPE_WEBHOOK_SECRET) return res.sendStatus(503);
   let event;
@@ -222,7 +243,10 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async
       status: 'processing'
     });
   } catch (error) {
-    if (error.code === 11000) return res.json({ received: true, duplicate: true });
+    if (error.code === 11000) {
+      const existing = await StripeEvent.findOne({ stripeEventId: event.id }).select('status');
+      return existing?.status === 'processed' ? res.json({ received: true, duplicate: true }) : res.sendStatus(500);
+    }
     return res.sendStatus(500);
   }
 
@@ -645,6 +669,46 @@ app.get('/api/admin/pagos', authenticate, allowRoles('admin'), async (req, res) 
   }
 });
 
+app.post('/api/admin/pagos/conciliar', authenticate, allowRoles('admin'), paymentLimiter, async (req, res) => {
+  if (!stripe) return res.status(503).json({ error: 'Stripe no está configurado' });
+  try {
+    const pending = await Payment.find({
+      status: { $in: ['pending', 'refund_pending'] }
+    }).sort({ createdAt: 1 }).limit(50);
+    const report = { checked: 0, paid: 0, refunded: 0, failed: 0, pending: 0, errors: 0 };
+    for (const payment of pending) {
+      report.checked += 1;
+      try {
+        if (payment.stripeCheckoutSessionId) {
+          const session = await stripe.checkout.sessions.retrieve(payment.stripeCheckoutSessionId);
+          await handleCheckoutSession(session);
+          if (session.status === 'expired' || session.payment_status === 'unpaid' && session.status === 'complete') {
+            await Payment.updateOne({ _id: payment._id, status: 'pending' }, { $set: { status: 'failed' } });
+          }
+        }
+        const refreshed = await Payment.findById(payment._id);
+        if (refreshed?.stripePaymentIntentId && refreshed.status === 'refund_pending') {
+          const intent = await stripe.paymentIntents.retrieve(refreshed.stripePaymentIntentId, { expand: ['latest_charge'] });
+          const charge = intent.latest_charge;
+          if (charge && typeof charge === 'object' && charge.amount_refunded > 0) {
+            await handleRefundedCharge(charge);
+          }
+        }
+        const finalPayment = await Payment.findById(payment._id).select('status');
+        if (finalPayment?.status === 'paid') report.paid += 1;
+        else if (['refunded', 'partially_refunded'].includes(finalPayment?.status)) report.refunded += 1;
+        else if (finalPayment?.status === 'failed') report.failed += 1;
+        else report.pending += 1;
+      } catch {
+        report.errors += 1;
+      }
+    }
+    res.json({ ...report, batchLimit: 50, message: 'Conciliación de órdenes pendientes completada' });
+  } catch {
+    res.status(500).json({ error: 'No fue posible conciliar los pagos' });
+  }
+});
+
 app.post('/api/admin/pagos/:id/reembolso', authenticate, allowRoles('admin'), paymentLimiter, async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: 'Orden inválida' });
@@ -670,8 +734,18 @@ app.post('/api/admin/pagos/:id/reembolso', authenticate, allowRoles('admin'), pa
       ...(reason ? { reason } : {})
     }, { idempotencyKey: refundKey });
     await Payment.updateOne(
-      { _id: payment._id },
-      { $set: { status: 'refund_pending' }, $addToSet: { stripeRefundIds: refund.id } }
+      { _id: payment._id, 'refunds.stripeRefundId': { $ne: refund.id } },
+      {
+        $set: { status: 'refund_pending' },
+        $addToSet: { stripeRefundIds: refund.id },
+        $push: { refunds: {
+          stripeRefundId: refund.id,
+          amount: refund.amount,
+          status: refund.status,
+          reason: reason || '',
+          requestedBy: req.user._id
+        } }
+      }
     );
     res.json({ mensaje: 'Solicitud de reembolso enviada a Stripe; el acceso se retirará al recibir la confirmación del webhook.', refundId: refund.id, status: refund.status });
   } catch {

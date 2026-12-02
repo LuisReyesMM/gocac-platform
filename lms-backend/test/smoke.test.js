@@ -1,6 +1,9 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
+const mongoose = require('mongoose');
+const Payment = require('../models/Payment');
+const StripeEvent = require('../models/StripeEvent');
 process.env.JWT_SECRET = 'test-only-not-a-production-secret-1234567890';
 process.env.DEMO_MODE = 'true';
 delete process.env.STRIPE_SECRET_KEY;
@@ -91,4 +94,32 @@ test('admin refund endpoint requires authentication', async () => {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({})
   })).status, 401);
+});
+
+test('payment ledger validates integer amounts and known statuses', async () => {
+  const valid = new Payment({
+    userId: new mongoose.Types.ObjectId(),
+    courseId: new mongoose.Types.ObjectId(),
+    amount: 129900,
+    currency: 'mxn',
+    idempotencyKey: 'test-order-idempotency-key'
+  });
+  await assert.doesNotReject(valid.validate());
+  const invalid = new Payment({
+    userId: new mongoose.Types.ObjectId(),
+    courseId: new mongoose.Types.ObjectId(),
+    amount: 12.5,
+    currency: 'usd',
+    idempotencyKey: 'invalid-order-key',
+    status: 'unknown'
+  });
+  await assert.rejects(invalid.validate());
+});
+
+test('Stripe event ledger requires a unique provider event identifier', async () => {
+  const invalid = new StripeEvent({ eventType: 'charge.refunded' });
+  await assert.rejects(invalid.validate());
+  const valid = new StripeEvent({ stripeEventId: 'evt_test_123', eventType: 'charge.refunded' });
+  await assert.doesNotReject(valid.validate());
+  assert.ok(StripeEvent.schema.indexes().some(([keys, options]) => keys.stripeEventId === 1 && options.unique));
 });

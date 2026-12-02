@@ -5,6 +5,7 @@ const refundSchema = new mongoose.Schema({
   amount: { type: Number, min: 0 },
   status: { type: String, trim: true },
   reason: { type: String, trim: true },
+  requestedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   createdAt: { type: Date, default: Date.now }
 }, { _id: false });
 
