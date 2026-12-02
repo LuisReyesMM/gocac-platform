@@ -100,8 +100,8 @@ app.get('/api/health', (req, res) => {
 app.post('/api/auth/register', async (req, res) => {
   try {
     const { nombre, email, password, cargo, empresa } = req.body;
-    if (Buffer.byteLength(nombre) > 120 || Buffer.byteLength(email) > 254 || Buffer.byteLength(cargo || '') > 120 || Buffer.byteLength(empresa || '') > 160) return res.status(400).json({ error: 'Uno o más campos exceden el tamaño permitido' });
-    if (typeof nombre !== 'string' || !nombre.trim() || typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof password !== 'string' || password.length < 8 || Buffer.byteLength(password) > 72) return res.status(400).json({ error: 'Datos inválidos; contraseña de al menos 8 caracteres' });
+    if (typeof nombre !== 'string' || !nombre.trim() || typeof email !== 'string' || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || typeof password !== 'string' || password.length < 8 || (cargo !== undefined && typeof cargo !== 'string') || (empresa !== undefined && typeof empresa !== 'string')) return res.status(400).json({ error: 'Datos inválidos; contraseña de al menos 8 caracteres' });
+    if (Buffer.byteLength(nombre) > 120 || Buffer.byteLength(email) > 254 || Buffer.byteLength(cargo || '') > 120 || Buffer.byteLength(empresa || '') > 160 || Buffer.byteLength(password) > 72) return res.status(400).json({ error: 'Uno o más campos exceden el tamaño permitido' });
     const emailNormalizado = email.trim().toLowerCase();
     let user = await User.findOne({ email: emailNormalizado });
     if (user) return res.status(400).json({ error: 'Este correo ya se encuentra registrado en el sistema' });
