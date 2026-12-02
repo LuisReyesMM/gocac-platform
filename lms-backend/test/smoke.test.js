@@ -57,3 +57,16 @@ test('production refuses to start with demo mode enabled', () => {
   assert.notEqual(child.status, 0);
   assert.match(child.stderr, /DEMO_MODE no puede habilitarse en producción/);
 });
+
+test('CORS preflight allows Stripe checkout idempotency header', async () => {
+  const response = await fetch(base + '/api/create-checkout-session', {
+    method: 'OPTIONS',
+    headers: {
+      Origin: 'http://localhost:5173',
+      'Access-Control-Request-Method': 'POST',
+      'Access-Control-Request-Headers': 'content-type,idempotency-key'
+    }
+  });
+  assert.equal(response.status, 204);
+  assert.match(response.headers.get('access-control-allow-headers') || '', /Idempotency-Key/i);
+});

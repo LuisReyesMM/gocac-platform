@@ -27,7 +27,7 @@ const forumLimiter = rateLimit({ ...limiterOptions, limit: 10 });
 const quizLimiter = rateLimit({ ...limiterOptions, limit: 20 });
 const progressLimiter = rateLimit({ ...limiterOptions, limit: 60 });
 if (process.env.NODE_ENV === 'production' && demoMode) throw new Error('DEMO_MODE no puede habilitarse en producción');
-if (demoMode && process.env.STRIPE_SECRET_KEY && !process.env.STRIPE_SECRET_KEY.startsWith('sk_test_')) throw new Error('La demostración requiere claves Stripe de prueba');
+if (demoMode && process.env.STRIPE_SECRET_KEY && !/^(sk|rk)_test_/.test(process.env.STRIPE_SECRET_KEY)) throw new Error('La demostración requiere claves Stripe de prueba');
 
 const { authenticate, allowRoles } = require('./middleware/auth');
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
@@ -49,7 +49,7 @@ app.use((req, res, next) => {
 app.use(cors({
   origin: (process.env.CORS_ORIGINS || 'http://localhost:5173').split(',').map(s => s.trim()), // Permite peticiones desde tu dominio y tu PC
   methods: ['GET', 'POST', 'PUT', 'DELETE'],
-  allowedHeaders: ['Content-Type', 'Authorization']
+  allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key']
 }));
 
 // Stripe exige el cuerpo original para verificar la firma.
@@ -59,7 +59,7 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async
   try {
     event = stripe.webhooks.constructEvent(req.body, req.get('stripe-signature'), process.env.STRIPE_WEBHOOK_SECRET);
   } catch { return res.sendStatus(400); }
-  if (event.livemode !== process.env.STRIPE_SECRET_KEY.startsWith('sk_live_')) return res.sendStatus(400);
+  if (event.livemode !== /^(sk|rk)_live_/.test(process.env.STRIPE_SECRET_KEY)) return res.sendStatus(400);
   if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
     const session = event.data.object;
     if (session.payment_status !== 'paid') return res.json({ received: true });
@@ -245,7 +245,7 @@ app.post('/api/create-checkout-session', authenticate, paymentLimiter, async (re
 
 app.post('/api/comprar', authenticate, paymentLimiter, async (req, res) => {
   try {
-    const { cursoId, codigo } = req.body;
+    const { cursoId, codigo } = req.body || {};
     if (codigo !== undefined && (typeof codigo !== 'string' || !/^[A-Z0-9_-]{3,32}$/i.test(codigo.trim()))) return res.status(400).json({ error: 'Cupón inválido' });
     if (!mongoose.isValidObjectId(cursoId)) return res.status(400).json({ error: 'Curso inválido' });
     const curso = await Course.findById(cursoId);
