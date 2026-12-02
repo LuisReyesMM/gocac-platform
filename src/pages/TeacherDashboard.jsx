@@ -86,7 +86,7 @@ const TeacherDashboard = () => {
         cargarCursos();
         mostrarNotificacion("Curso creado con éxito");
       }
-    } catch (error) {
+    } catch {
       mostrarNotificacion("Error al conectar con el servidor", "error");
     } finally {
       setCargando(false);
@@ -138,7 +138,7 @@ const TeacherDashboard = () => {
         cargarCursos();
         mostrarNotificacion("Cambios en el temario guardados correctamente");
       }
-    } catch (error) {
+    } catch {
       mostrarNotificacion("Ocurrió un error al guardar el temario", "error");
     } finally {
       setCargando(false);

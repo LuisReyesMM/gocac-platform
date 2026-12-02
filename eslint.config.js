@@ -26,4 +26,14 @@ export default defineConfig([
       'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
     },
   },
+  {
+    files: ['lms-backend/**/*.js'],
+    languageOptions: {
+      globals: globals.node,
+      parserOptions: { sourceType: 'commonjs' },
+    },
+    rules: {
+      'no-unused-vars': ['error', { caughtErrors: 'none', varsIgnorePattern: '^_' }],
+    },
+  },
 ])

@@ -67,7 +67,14 @@ function hasCourse(user, id) {
 }
 function publicCourse(course) {
   const data = course.toObject ? course.toObject() : course;
-  return { ...data, modulos: (data.modulos || []).map(m => ({ ...m, clases: (m.clases || []).map(({ video, videoId, ...lesson }) => lesson) })) };
+  const safe = { ...data };
+  safe.modulos = (data.modulos || []).map(m => ({ ...m, clases: (m.clases || []).map(lesson => {
+    const visibleLesson = { ...lesson };
+    delete visibleLesson.video;
+    delete visibleLesson.videoId;
+    return visibleLesson;
+  }) }));
+  return safe;
 }
 function titles(course) {
   return (course.modulos || []).flatMap(m => m.clases.map(c => c.titulo));
@@ -76,7 +83,7 @@ function completed(user, courseId) {
   return (user.progreso || []).filter(p => String(p.cursoId) === String(courseId)).map(p => p.claseTitulo);
 }
 async function recordCompletion(user, courseId, claseTitulo) {
-  await User.updateOne({ _id: user._id }, { $addToSet: { progreso: { cursoId, claseTitulo } } });
+  await User.updateOne({ _id: user._id }, { $addToSet: { progreso: { cursoId: courseId, claseTitulo } } });
   const fresh = await User.findById(user._id).select('progreso');
   return completed(fresh, courseId);
 }

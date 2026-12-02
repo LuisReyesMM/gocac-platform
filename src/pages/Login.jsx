@@ -1,10 +1,8 @@
 import { apiFetch } from '../api';
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 
 const Login = () => {
   const [esRegistro, setEsRegistro] = useState(false);
-  const navigate = useNavigate();
 
   const [nombre, setNombre] = useState('');
   const [email, setEmail] = useState('');
@@ -53,7 +51,7 @@ const Login = () => {
       } else {
         setMensaje({ texto: datosRecibidos.error, tipo: 'error' });
       }
-    } catch (error) {
+    } catch {
       setMensaje({ texto: 'Error de conexión con el servidor', tipo: 'error' });
     }
   };

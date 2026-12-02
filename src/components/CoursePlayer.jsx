@@ -1,21 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 
 const CoursePlayer = ({ curso }) => {
   const [claseActivaId, setClaseActivaId] = useState('');
-  const [videoIdActual, setVideoIdActual] = useState('');
-
-  // Magia dinámica: Cuando el curso carga desde MongoDB, 
-  // agarramos automáticamente el primer video del primer módulo para ponerle "Play"
-  useEffect(() => {
-    if (curso && curso.temario && curso.temario.length > 0) {
-      const primeraClase = curso.temario[0].clases[0];
-      if (primeraClase) {
-        setClaseActivaId(primeraClase._id || primeraClase.id);
-        setVideoIdActual(primeraClase.videoId);
-      }
-    }
-  }, [curso]);
+  const clases = curso?.temario?.flatMap(modulo => modulo.clases || []) || [];
+  const primeraClase = clases[0];
+  const claseActivaIdReal = claseActivaId || primeraClase?._id || primeraClase?.id || '';
+  const claseSeleccionada = clases.find(clase => (clase._id || clase.id) === claseActivaIdReal) || primeraClase;
+  const videoIdActual = claseSeleccionada?.videoId || '';
 
   // Pantalla de carga por si el internet del alumno está un poco lento
   if (!curso || !curso.temario) {
@@ -26,10 +18,7 @@ const CoursePlayer = ({ curso }) => {
     );
   }
 
-  const cambiarClase = (id, videoId) => {
-    setClaseActivaId(id);
-    setVideoIdActual(videoId);
-  };
+  const cambiarClase = (id) => setClaseActivaId(id);
 
   return (
     <div className="flex flex-col lg:flex-row min-h-[calc(100vh-64px)] bg-white border-t border-gray-200">
@@ -97,14 +86,14 @@ const CoursePlayer = ({ curso }) => {
                   return (
                     <button
                       key={idClaseReal}
-                      onClick={() => cambiarClase(idClaseReal, clase.videoId)}
+                      onClick={() => cambiarClase(idClaseReal)}
                       className={`w-full text-left p-4 flex items-center justify-between text-sm hover:bg-gray-50 transition-colors ${
-                        claseActivaId === idClaseReal ? 'bg-blue-50/50 border-l-4 border-blue-600' : 'border-l-4 border-transparent'
+                        claseActivaIdReal === idClaseReal ? 'bg-blue-50/50 border-l-4 border-blue-600' : 'border-l-4 border-transparent'
                       }`}
                     >
                       <div className="flex items-start gap-3">
                         <input type="checkbox" className="mt-1 w-4 h-4 rounded text-blue-600 border-gray-300 focus:ring-blue-500 cursor-pointer" />
-                        <span className={claseActivaId === idClaseReal ? 'font-bold text-blue-800' : 'text-gray-700 font-medium'}>
+                        <span className={claseActivaIdReal === idClaseReal ? 'font-bold text-blue-800' : 'text-gray-700 font-medium'}>
                           {clase.titulo}
                         </span>
                       </div>

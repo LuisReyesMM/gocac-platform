@@ -45,7 +45,7 @@ const CourseDetail = () => {
         setErrorCupon(data.error);
         setCuponAplicado(null);
       }
-    } catch (error) {
+    } catch {
       setErrorCupon("Error de conexión");
     }
   };

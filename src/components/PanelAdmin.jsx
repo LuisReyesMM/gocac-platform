@@ -23,7 +23,7 @@ const PanelAdmin = () => {
       if (!respuesta.ok) throw new Error('Acceso denegado');
       const datos = await respuesta.json();
       setUsuarios(datos);
-    } catch (error) {
+    } catch {
       setMensaje({ texto: 'Error al cargar la lista de usuarios', tipo: 'error' });
     }
   };
