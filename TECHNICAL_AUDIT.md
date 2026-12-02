@@ -47,7 +47,7 @@ La aplicación ya tiene autenticación JWT en middleware, autorización por role
 
 - Auditoría de dependencias frontend: 0 vulnerabilidades en la ejecución verificada.
 - Auditoría de dependencias backend: 0 vulnerabilidades en la ejecución verificada.
-- Pruebas backend: 17/17 aprobadas, incluyendo bloqueo de modo demo en producción, rechazo de claves Stripe de prueba y preflight CORS para idempotencia.
+- Pruebas backend: 22/22 aprobadas, incluyendo bloqueo de modo demo en producción, rechazo de claves Stripe de prueba y preflight CORS para idempotencia.
 - Build y lint del frontend: correctos en la ejecución verificada.
 
 ## Siguiente secuencia recomendada
@@ -71,3 +71,13 @@ La aplicación ya tiene autenticación JWT en middleware, autorización por role
 - Los reembolsos se solicitan desde el backend; la solicitud no retira el acceso por sí sola. La revocación ocurre al recibir el evento confirmado de Stripe.
 - Los eventos de disputa abierta quedan registrados como disputados; una disputa perdida revoca el acceso y una ganada lo restaura si no hubo reembolso. Esta regla es operativa provisional y debe confirmarse como política comercial.
 - La reconciliación automática programada, los reportes de diferencias, la integración Stripe CLI y las pruebas con MongoDB real permanecen pendientes.
+
+
+### Endpoints administrativos añadidos en la Etapa 1
+
+- `GET /api/admin/pagos?page=1&limit=25`: consulta paginada del libro de pagos; requiere rol administrador.
+- `POST /api/admin/pagos/conciliar`: vuelve a consultar hasta 50 órdenes pendientes en Stripe y sincroniza estados observables; requiere rol administrador.
+- `POST /api/admin/pagos/:id/reembolso`: solicita reembolso total o parcial mediante Stripe, con clave de idempotencia; requiere rol administrador y encabezado `Idempotency-Key`.
+- El acceso se revoca al procesar el evento confirmado `charge.refunded` o el evento de reembolso exitoso; una solicitud pendiente no retira acceso por sí sola.
+
+**Límites actuales:** la conciliación es manual y por lotes de hasta 50 órdenes locales pendientes; no es una conciliación contable diaria automatizada ni una importación exhaustiva de todos los movimientos Stripe. La configuración del webhook, los secretos y el flujo real de pago/reembolso todavía deben verificarse en el entorno de pruebas de Stripe.

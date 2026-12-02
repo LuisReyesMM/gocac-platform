@@ -37,7 +37,7 @@ Criterios de aceptación:
 Decisiones de negocio requeridas antes de automatizar la revocación:
 - ¿El reembolso es total, parcial o ambos?
 - **Decisión confirmada:** al confirmarse cualquier reembolso en Stripe, GO CAC retira inmediatamente el acceso al curso correspondiente.
-- ¿Qué política aplica a una disputa abierta y a una disputa ganada/perdida?
+- **Regla técnica provisional para disputas:** mantener acceso mientras la disputa está abierta; retirar acceso si Stripe la resuelve como perdida; restaurarlo si se gana y no hubo reembolso. Confirmar esta política comercial antes de producción.
 - ¿Los cupones tienen límite de usos o caducidad?
 
 ### Etapa 2 — Seguridad de sesiones y recuperación de cuentas
