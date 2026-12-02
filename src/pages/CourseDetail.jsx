@@ -1,3 +1,4 @@
+import { apiFetch } from '../api';
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 
@@ -13,12 +14,12 @@ const CourseDetail = () => {
   const [cuponAplicado, setCuponAplicado] = useState(null);
   const [errorCupon, setErrorCupon] = useState('');
   
-  const precioBase = 499;
+  const precioBase = Number.isFinite(curso?.price) ? curso.price : 0;
 
   useEffect(() => {
     const fetchCurso = async () => {
       try {
-        const res = await fetch(`https://gocac.store/api/cursos/${id}`);
+        const res = await apiFetch(`/api/cursos/${id}`);
         if (res.ok) setCurso(await res.json());
       } catch (error) { console.error("Error:", error); } finally { setCargando(false); }
     };
@@ -30,7 +31,7 @@ const CourseDetail = () => {
     if (!codigoInput.trim()) return;
     setErrorCupon('');
     try {
-      const res = await fetch('https://gocac.store/api/cupones/validar', {
+      const res = await apiFetch('/api/cupones/validar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ codigo: codigoInput })
@@ -54,6 +55,7 @@ const CourseDetail = () => {
   };
 
   const handlePagoInteligente = async () => {
+    if (!localStorage.getItem('token')) { navigate('/login'); return; }
     const precioFinal = calcularPrecioFinal();
     setProcesandoPago(true);
 
@@ -67,15 +69,16 @@ const CourseDetail = () => {
         }
 
         // Inscribir directo
-        await fetch('https://gocac.store/api/comprar', {
+        const inscripcion = await apiFetch('/api/comprar', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ usuarioId, cursoId: curso._id })
+          body: JSON.stringify({ cursoId: curso._id, codigo: cuponAplicado?.codigo })
         });
 
+        if (!inscripcion.ok) throw new Error('No se pudo completar la inscripción');
         // Registrar el uso del cupón en estadísticas
         if (cuponAplicado) {
-          await fetch('https://gocac.store/api/cupones/registrar-uso', {
+          await apiFetch('/api/cupones/registrar-uso', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ codigo: cuponAplicado.codigo })
@@ -87,17 +90,17 @@ const CourseDetail = () => {
         
       } else {
         // 2. Si hay que cobrar algo, usar Stripe con el precio ajustado
-        const res = await fetch('https://gocac.store/api/create-checkout-session', {
+        const res = await apiFetch('/api/create-checkout-session', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ cursoId: curso._id, titulo: curso.title, precio: precioFinal })
+          body: JSON.stringify({ cursoId: curso._id, codigo: cuponAplicado?.codigo })
         });
         const data = await res.json();
         
         if (data.url) {
            // Registramos el uso antes de saltar a Stripe
            if (cuponAplicado) {
-              await fetch('https://gocac.store/api/cupones/registrar-uso', {
+              await apiFetch('/api/cupones/registrar-uso', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ codigo: cuponAplicado.codigo })

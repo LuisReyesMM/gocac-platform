@@ -1,3 +1,4 @@
+import { apiFetch } from '../api';
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import Certificado from '../components/Certificado';
@@ -25,7 +26,7 @@ const Classroom = () => {
   const [modalCertificado, setModalCertificado] = useState(false);
 
   useEffect(() => {
-    fetch(`https://gocac.store/${id}`)
+    apiFetch(`/api/cursos/${id}`)
       .then(respuesta => respuesta.json())
       .then(datos => {
         setCurso(datos);
@@ -52,7 +53,7 @@ const Classroom = () => {
       setRespuestasAlumno({}); 
       setBuscandoQuiz(true); // Encendemos el indicador de búsqueda
 
-      fetch(`https://gocac.store/api/quizzes/${curso._id}/${claseActiva.titulo}`)
+      apiFetch(`/api/quizzes/${curso._id}/${claseActiva.titulo}`)
         .then(res => {
           if (res.ok) return res.json();
           return null; 
@@ -85,7 +86,7 @@ const Classroom = () => {
 
   const handleCrearExamenMagico = async () => {
     try {
-      const res = await fetch('https://gocac.store/api/quizzes', {
+      const res = await apiFetch('/api/quizzes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -110,7 +111,7 @@ const Classroom = () => {
 
   const cargarPreguntas = async () => {
     try {
-      const res = await fetch(`https://gocac.store/api/preguntas/curso/${id}`);
+      const res = await apiFetch(`/api/preguntas/curso/${id}`);
       if (res.ok) {
         const data = await res.json();
         setPreguntas(data);
@@ -133,7 +134,7 @@ const Classroom = () => {
     if (imagenAdjunta) formData.append('imagen', imagenAdjunta);
 
     try {
-      const res = await fetch('https://gocac.store/api/preguntas', {
+      const res = await apiFetch('/api/preguntas', {
         method: 'POST',
         body: formData
       });
@@ -160,7 +161,7 @@ const Classroom = () => {
     const nombreReal = localStorage.getItem('nombreUsuario') || 'Estudiante';
 
     try {
-      const res = await fetch(`https://gocac.store/api/preguntas/${preguntaId}/responder`, {
+      const res = await apiFetch(`/api/preguntas/${preguntaId}/responder`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ autor: nombreReal, rol: 'alumno', textoRespuesta: texto })

@@ -25,10 +25,10 @@ function App() {
             <Route path="/mis-clases" element={<ProtectedRoute><MyClasses /></ProtectedRoute>} />
             
             {/* 👇 La ruta oficial para los instructores 👇 */}
-            <Route path="/teacher" element={<TeacherDashboard />} />
+            <Route path="/teacher" element={<ProtectedRoute roles={['admin', 'maestro']}><TeacherDashboard /></ProtectedRoute>} />
             
             <Route path="/clase/:id" element={<ProtectedRoute><Classroom /></ProtectedRoute>} />
-            <Route path="/admin" element={<PanelAdmin />} />
+            <Route path="/admin" element={<ProtectedRoute roles={['admin']}><PanelAdmin /></ProtectedRoute>} />
           </Routes>
         </main>
         <Footer />

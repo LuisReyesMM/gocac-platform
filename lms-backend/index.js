@@ -16,21 +16,25 @@ const Coupon = require('./models/Coupon'); // 🎟️ Modelo de cupones importad
 const upload = require('./middleware/upload');
 const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
 
+const { authenticate, allowRoles } = require('./middleware/auth');
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+  throw new Error('JWT_SECRET debe tener al menos 32 caracteres');
+}
 const app = express();
 
 // 👇 CONFIGURACIÓN DE CORS ACTUALIZADA 👇
 app.use(cors({
-  origin: ['https://gocac.store', 'http://localhost:5173'], // Permite peticiones desde tu dominio y tu PC
+  origin: (process.env.CORS_ORIGINS || 'http://localhost:5173').split(',').map(s => s.trim()), // Permite peticiones desde tu dominio y tu PC
   methods: ['GET', 'POST', 'PUT', 'DELETE'],
   allowedHeaders: ['Content-Type', 'Authorization']
 }));
 
 app.use(express.json());
 
-// Conexión a MongoDB
-mongoose.connect(process.env.MONGO_URI)
-  .then(() => console.log('¡Conectado exitosamente a MongoDB! 🎉'))
-  .catch((err) => console.error('Error al conectar a MongoDB:', err));
+app.get('/api/health', (req, res) => {
+  const ready = mongoose.connection.readyState === 1;
+  res.status(ready ? 200 : 503).json({ status: ready ? 'ok' : 'unavailable' });
+});
 
 // ==========================================
 // 1. RUTAS DE AUTENTICACIÓN (LOGIN Y REGISTRO)
@@ -44,7 +48,7 @@ app.post('/api/auth/register', async (req, res) => {
     user = new User({ nombre, email, password, cargo, empresa });
     await user.save();
 
-    const token = jwt.sign({ id: user._id, rol: user.rol }, process.env.JWT_SECRET || 'secreto_temporal_gocac', { expiresIn: '7d' });
+    const token = jwt.sign({ id: user._id, rol: user.rol }, process.env.JWT_SECRET, { expiresIn: '7d' });
     res.status(201).json({ token, user: { id: user._id, nombre: user.nombre, email: user.email, rol: user.rol, cargo: user.cargo, empresa: user.empresa } });
   } catch (error) {
     res.status(500).json({ error: 'Error interno al procesar el registro' });
@@ -60,7 +64,7 @@ app.post('/api/auth/login', async (req, res) => {
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) return res.status(400).json({ error: 'Correo o contraseña incorrectos' });
 
-    const token = jwt.sign({ id: user._id, rol: user.rol }, process.env.JWT_SECRET || 'secreto_temporal_gocac', { expiresIn: '7d' });
+    const token = jwt.sign({ id: user._id, rol: user.rol }, process.env.JWT_SECRET, { expiresIn: '7d' });
     res.json({ token, user: { id: user._id, nombre: user.nombre, email: user.email, rol: user.rol } });
   } catch (error) {
     res.status(500).json({ error: 'Error interno al iniciar sesión' });
@@ -77,7 +81,7 @@ app.get('/api/cursos', async (req, res) => {
   } catch (error) { res.status(500).json({ error: 'Error al obtener los cursos' }); }
 });
 
-app.post('/api/cursos', async (req, res) => {
+app.post('/api/cursos', authenticate, allowRoles('admin', 'maestro'), async (req, res) => {
   try {
     const nuevoCurso = new Course(req.body);
     await nuevoCurso.save();
@@ -93,7 +97,7 @@ app.get('/api/cursos/:id', async (req, res) => {
   } catch (error) { res.status(500).json({ error: 'Error al buscar el curso' }); }
 });
 
-app.put('/api/cursos/:id', async (req, res) => {
+app.put('/api/cursos/:id', authenticate, allowRoles('admin', 'maestro'), async (req, res) => {
   try {
     const cursoActualizado = await Course.findByIdAndUpdate(req.params.id, req.body, { new: true });
     if (!cursoActualizado) return res.status(404).json({ error: 'Curso no encontrado' });
@@ -104,44 +108,61 @@ app.put('/api/cursos/:id', async (req, res) => {
 // ==========================================
 // 3. RUTAS DE INSCRIPCIÓN Y PAGOS (STRIPE)
 // ==========================================
-app.post('/api/create-checkout-session', async (req, res) => {
+app.post('/api/create-checkout-session', authenticate, async (req, res) => {
   try {
-    const { cursoId, titulo, precio } = req.body;
+    const { cursoId, codigo } = req.body;
+    const curso = await Course.findById(cursoId);
+    if (!curso) return res.status(404).json({ error: 'Curso no encontrado' });
+    if (!Number.isFinite(curso.price) || curso.price < 0) return res.status(400).json({ error: 'Precio no configurado' });
+    const cupon = typeof codigo === 'string' && await Coupon.findOne({ codigo: codigo.trim().toUpperCase(), activo: true });
+    if (codigo && !cupon) return res.status(400).json({ error: 'Cupón inválido' });
+    const centavos = Math.round(curso.price * 100 * (1 - (cupon ? cupon.descuento : 0) / 100));
+    if (centavos <= 0) return res.status(400).json({ error: 'Utiliza la inscripción gratuita' });
+    const frontend = process.env.FRONTEND_URL || 'http://localhost:5173';
     const session = await stripe.checkout.sessions.create({
       payment_method_types: ['card'],
-      line_items: [{ price_data: { currency: 'mxn', product_data: { name: titulo }, unit_amount: precio * 100 }, quantity: 1 }],
+      line_items: [{ price_data: { currency: 'mxn', product_data: { name: curso.title }, unit_amount: centavos }, quantity: 1 }],
       mode: 'payment',
-      success_url: `https://gocac.store/clase/${cursoId}?pago=exitoso`,
-      cancel_url: `https://gocac.store/curso/${cursoId}`,
+      metadata: { usuarioId: String(req.user._id), cursoId: String(curso._id) },
+      success_url: `${frontend}/mis-clases?pago=pendiente`,
+      cancel_url: `${frontend}/curso/${cursoId}`,
     });
     res.json({ url: session.url });
   } catch (error) { res.status(500).json({ error: 'Error al procesar el pago' }); }
 });
 
-app.post('/api/comprar', async (req, res) => {
+app.post('/api/comprar', authenticate, async (req, res) => {
   try {
-    const { usuarioId, cursoId } = req.body;
-    await User.findByIdAndUpdate(usuarioId, { $addToSet: { cursosComprados: cursoId } });
+    const { cursoId, codigo } = req.body;
+    const curso = await Course.findById(cursoId);
+    if (!curso) return res.status(404).json({ error: 'Curso no encontrado' });
+    const cupon = typeof codigo === 'string' && await Coupon.findOne({ codigo: codigo.trim().toUpperCase(), activo: true });
+    if (curso.price !== 0 && (!cupon || cupon.descuento !== 100)) {
+      return res.status(403).json({ error: 'Se requiere un pago confirmado o cupón del 100%' });
+    }
+    await User.findByIdAndUpdate(req.user._id, { $addToSet: { cursosComprados: cursoId } });
     res.json({ mensaje: '¡Curso inscrito con éxito!' });
   } catch (error) { res.status(500).json({ error: 'Error al procesar la inscripción' }); }
 });
 
-app.get('/api/mis-cursos/:usuarioId', async (req, res) => {
+app.get('/api/mis-cursos/:usuarioId', authenticate, async (req, res) => {
   try {
-    const usuario = await User.findById(req.params.usuarioId).populate('cursosComprados');
-    res.json(usuario.cursosComprados);
+    if (String(req.user._id) !== req.params.usuarioId) return res.status(403).json({ error: 'Acceso denegado' });
+    const usuario = await User.findById(req.user._id).populate('cursosComprados');
+    res.json(usuario.cursosComprados || []);
   } catch (error) { res.status(500).json({ error: 'Error al cargar tus clases' }); }
 });
 
 // ==========================================
 // 4. RUTAS DEL FORO
 // ==========================================
-app.post('/api/preguntas', (req, res) => {
+app.post('/api/preguntas', authenticate, (req, res) => {
   const subirImagen = upload.single('imagen');
   subirImagen(req, res, async (err) => {
     if (err) return res.status(500).json({ error: 'Error al subir la imagen a la nube' });
     try {
-      const { cursoId, nombreAlumno, texto } = req.body;
+      const { cursoId, texto } = req.body;
+      const nombreAlumno = req.user.nombre;
       let imagenUrl = req.file ? req.file.path : '';
       const nuevaPregunta = new Question({ cursoId, nombreAlumno, texto, imagenUrl });
       await nuevaPregunta.save();
@@ -150,19 +171,19 @@ app.post('/api/preguntas', (req, res) => {
   });
 });
 
-app.get('/api/preguntas/curso/:cursoId', async (req, res) => {
+app.get('/api/preguntas/curso/:cursoId', authenticate, async (req, res) => {
   try {
     const preguntas = await Question.find({ cursoId: req.params.cursoId }).sort({ fechaCreacion: -1 });
     res.json(preguntas);
   } catch (error) { res.status(500).json({ error: 'Error al obtener las preguntas del foro' }); }
 });
 
-app.post('/api/preguntas/:preguntaId/responder', async (req, res) => {
+app.post('/api/preguntas/:preguntaId/responder', authenticate, async (req, res) => {
   try {
-    const { instructor, textoRespuesta } = req.body;
+    const { textoRespuesta } = req.body;
     const pregunta = await Question.findById(req.params.preguntaId);
     if (!pregunta) return res.status(404).json({ error: 'Pregunta no encontrada' });
-    pregunta.respuestas.push({ instructor, textoRespuesta });
+    pregunta.respuestas.push({ autor: req.user.nombre, rol: req.user.rol, textoRespuesta });
     await pregunta.save();
     res.json(pregunta);
   } catch (error) { res.status(500).json({ error: 'Error al guardar la respuesta' }); }
@@ -171,7 +192,7 @@ app.post('/api/preguntas/:preguntaId/responder', async (req, res) => {
 // ==========================================
 // 5. RUTAS DE QUIZZES Y CERTIFICADOS
 // ==========================================
-app.post('/api/quizzes', async (req, res) => {
+app.post('/api/quizzes', authenticate, allowRoles('admin', 'maestro'), async (req, res) => {
   try {
     const nuevoQuiz = new Quiz(req.body);
     await nuevoQuiz.save();
@@ -179,7 +200,7 @@ app.post('/api/quizzes', async (req, res) => {
   } catch (error) { res.status(500).json({ error: 'Error interno al crear la evaluación' }); }
 });
 
-app.get('/api/quizzes/:cursoId/:claseTitulo', async (req, res) => {
+app.get('/api/quizzes/:cursoId/:claseTitulo', authenticate, async (req, res) => {
   try {
     const quiz = await Quiz.findOne({ cursoId: req.params.cursoId, claseTitulo: req.params.claseTitulo });
     if (!quiz) return res.status(404).json({ message: 'No hay examen para esta clase' });
@@ -187,7 +208,7 @@ app.get('/api/quizzes/:cursoId/:claseTitulo', async (req, res) => {
   } catch (error) { res.status(500).json({ error: 'Error al buscar la evaluación' }); }
 });
 
-app.get('/api/certificados/comprobar/:cursoId', async (req, res) => {
+app.get('/api/certificados/comprobar/:cursoId', authenticate, async (req, res) => {
   try {
     const cursoId = req.params.cursoId;
     const curso = await Course.findById(cursoId);
@@ -201,7 +222,7 @@ app.get('/api/certificados/comprobar/:cursoId', async (req, res) => {
 // ==========================================
 // 6. RUTAS DE SISTEMA DE CUPONES 🎟️
 // ==========================================
-app.post('/api/cupones', async (req, res) => {
+app.post('/api/cupones', authenticate, allowRoles('admin', 'maestro'), async (req, res) => {
   try {
     const nuevoCupon = new Coupon(req.body);
     await nuevoCupon.save();
@@ -211,7 +232,7 @@ app.post('/api/cupones', async (req, res) => {
   }
 });
 
-app.get('/api/cupones', async (req, res) => {
+app.get('/api/cupones', authenticate, allowRoles('admin', 'maestro'), async (req, res) => {
   try {
     const cupones = await Coupon.find().sort({ fechaCreacion: -1 });
     res.json(cupones);
@@ -231,7 +252,7 @@ app.post('/api/cupones/validar', async (req, res) => {
   }
 });
 
-app.post('/api/cupones/registrar-uso', async (req, res) => {
+app.post('/api/cupones/registrar-uso', authenticate, async (req, res) => {
   try {
     const { codigo } = req.body;
     await Coupon.findOneAndUpdate({ codigo }, { $inc: { usos: 1 } });
@@ -243,22 +264,24 @@ app.post('/api/cupones/registrar-uso', async (req, res) => {
 
 // 👇 RUTAS NUEVAS DE GESTIÓN DE USUARIOS (ADMIN) 👇
 // ==========================================
-app.get('/api/usuarios', async (req, res) => {
+app.get('/api/usuarios', authenticate, allowRoles('admin'), async (req, res) => {
   try {
-    const usuarios = await User.find().select('-password').sort({ fechaCreacion: -1 });
+    const usuarios = await User.find().select('-password').sort({ fechaRegistro: -1 });
     res.json(usuarios);
   } catch (error) { 
     res.status(500).json({ error: 'Error al obtener la lista de usuarios' }); 
   }
 });
 
-app.put('/api/usuarios/rol', async (req, res) => {
+app.put('/api/usuarios/rol', authenticate, allowRoles('admin'), async (req, res) => {
   try {
     const { usuarioId, nuevoRol } = req.body;
+    if (!['alumno', 'maestro', 'admin'].includes(nuevoRol)) return res.status(400).json({ error: 'Rol inválido' });
+    if (String(req.user._id) === usuarioId) return res.status(400).json({ error: 'No puedes cambiar tu propio rol' });
     const usuarioActualizado = await User.findByIdAndUpdate(
       usuarioId,
       { rol: nuevoRol },
-      { new: true } 
+      { new: true, runValidators: true }
     ).select('-password');
 
     if (!usuarioActualizado) return res.status(404).json({ error: 'Usuario no encontrado' });
@@ -272,7 +295,7 @@ app.put('/api/usuarios/rol', async (req, res) => {
 // ==========================================
 // INICIO DEL SERVIDOR (Siempre al final)
 // ==========================================
-const PORT = 5000;
-app.listen(PORT, () => {
-  console.log(`🚀 Servidor backend blindado y corriendo en el puerto ${PORT}`);
-});
+const PORT = process.env.PORT || 5000;
+ mongoose.connect(process.env.MONGO_URI).then(() => {
+  app.listen(PORT, () => console.log(`GO CAC API en puerto ${PORT}`));
+}).catch(() => { console.error('No fue posible conectar a MongoDB'); process.exit(1); });

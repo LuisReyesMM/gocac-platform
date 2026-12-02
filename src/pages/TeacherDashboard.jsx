@@ -1,3 +1,4 @@
+import { apiFetch } from '../api';
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
@@ -35,14 +36,14 @@ const TeacherDashboard = () => {
 
   const cargarCursos = async () => {
     try {
-      const res = await fetch('https://api-salud-backend.onrender.com/api/cursos');
+      const res = await apiFetch('/api/cursos');
       if (res.ok) setCursos(await res.json());
     } catch (error) { console.error("Error al cargar cursos:", error); }
   };
 
   const cargarCupones = async () => {
     try {
-      const res = await fetch('https://api-salud-backend.onrender.com/api/cupones');
+      const res = await apiFetch('/api/cupones');
       if (res.ok) setCupones(await res.json());
     } catch (error) { console.error("Error al cargar cupones:", error); }
   };
@@ -51,7 +52,7 @@ const TeacherDashboard = () => {
     e.preventDefault();
     setCargando(true);
     try {
-      const res = await fetch('https://api-salud-backend.onrender.com/api/cupones', {
+      const res = await apiFetch('/api/cupones', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ codigo: nuevoCupon.codigo.toUpperCase(), descuento: Number(nuevoCupon.descuento) }) 
@@ -74,7 +75,7 @@ const TeacherDashboard = () => {
     e.preventDefault();
     setCargando(true);
     try {
-      const res = await fetch('https://api-salud-backend.onrender.com/api/cursos', {
+      const res = await apiFetch('/api/cursos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...nuevoCurso, modulos: [] }) 
@@ -127,7 +128,7 @@ const TeacherDashboard = () => {
   const guardarTemario = async () => {
     setCargando(true);
     try {
-      const res = await fetch(`https://api-salud-backend.onrender.com/api/cursos/${cursoEditando._id}`, {
+      const res = await apiFetch(`/api/cursos/${cursoEditando._id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(cursoEditando)

@@ -18,7 +18,8 @@ const courseSchema = new mongoose.Schema({
         {
           titulo: String,
           duracion: String,
-          video: String
+          video: String,
+          videoId: String
         }
       ]
     }

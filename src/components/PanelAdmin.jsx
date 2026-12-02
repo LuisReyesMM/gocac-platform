@@ -1,3 +1,4 @@
+import { apiFetch } from '../api';
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -18,7 +19,8 @@ const PanelAdmin = () => {
 
   const cargarUsuarios = async () => {
     try {
-      const respuesta = await fetch('https://api-salud-backend.onrender.com/api/usuarios');
+      const respuesta = await apiFetch('/api/usuarios');
+      if (!respuesta.ok) throw new Error('Acceso denegado');
       const datos = await respuesta.json();
       setUsuarios(datos);
     } catch (error) {
@@ -29,7 +31,7 @@ const PanelAdmin = () => {
   const cambiarRol = async (usuarioId, nuevoRol) => {
     try {
       setMensaje({ texto: 'Actualizando rol...', tipo: 'info' });
-      const respuesta = await fetch('https://api-salud-backend.onrender.com/api/usuarios/rol', {
+      const respuesta = await apiFetch('/api/usuarios/rol', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ usuarioId, nuevoRol })

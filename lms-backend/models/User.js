@@ -7,7 +7,8 @@ const userSchema = new mongoose.Schema({
   password: { type: String, required: true },
   cargo: { type: String, default: '' },
   empresa: { type: String, default: '' },
-  rol: { type: String, default: 'alumno' },
+  rol: { type: String, enum: ['alumno', 'maestro', 'admin'], default: 'alumno' },
+  cursosComprados: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Course' }],
   fechaRegistro: { type: Date, default: Date.now }
 });
 

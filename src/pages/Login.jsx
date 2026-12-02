@@ -1,3 +1,4 @@
+import { apiFetch } from '../api';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -20,8 +21,8 @@ const Login = () => {
     setMensaje({ texto: 'Iniciando conexión segura...', tipo: 'info' });
 
     const endpoint = esRegistro 
-      ? 'https://api-salud-backend.onrender.com/api/auth/register'
-      : 'https://api-salud-backend.onrender.com/api/auth/login';
+      ? '/api/auth/register'
+      : '/api/auth/login';
       
     // Incluimos los nuevos campos al enviar el registro
     const datosAEnviar = esRegistro 
@@ -29,7 +30,7 @@ const Login = () => {
       : { email, password };
 
     try {
-      const respuesta = await fetch(endpoint, {
+      const respuesta = await apiFetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(datosAEnviar)

@@ -1,3 +1,4 @@
+import { apiFetch } from '../api';
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
@@ -17,7 +18,7 @@ const MyClasses = () => {
 
     const cargarMisCursos = async () => {
       try {
-        const res = await fetch(`https://gocac.store/api/mis-cursos/${usuarioId}`);
+        const res = await apiFetch(`/api/mis-cursos/${usuarioId}`);
         if (res.ok) {
           const data = await res.json();
           setMisCursos(data);

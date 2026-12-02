@@ -1,3 +1,4 @@
+import { apiFetch } from '../api';
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import Hero from '../components/Hero';
@@ -103,7 +104,7 @@ const Home = () => {
   });
 
   useEffect(() => {
-    fetch('https://gocac-backend.onrender.com')
+    apiFetch('/api/cursos')
       .then(respuesta => respuesta.json())
       .then(datosReales => setCursos(datosReales))
       .catch(error => console.error("Error al cargar los cursos:", error));
