@@ -252,7 +252,7 @@ app.get('/api/mis-cursos/:usuarioId', authenticate, async (req, res) => {
 app.post('/api/preguntas', authenticate, (req, res) => {
   const subirImagen = upload.single('imagen');
   subirImagen(req, res, async (err) => {
-    if (err) return res.status(500).json({ error: 'Error al subir la imagen a la nube' });
+    if (err) return res.status(err.code === 'LIMIT_FILE_SIZE' ? 413 : (err.status || 400)).json({ error: err.message || 'No se pudo procesar la imagen' });
     try {
       const { cursoId, texto } = req.body;
       if (!hasCourse(req.user, cursoId)) return res.sendStatus(403);
