@@ -1,0 +1,39 @@
+name: GO CAC frontend dependency remediation
+on:
+  push:
+    branches: ['feature/gocac-finalizacion']
+    paths:
+      - 'package.json'
+      - '.github/workflows/frontend-dependency-remediation.yml'
+permissions:
+  contents: write
+jobs:
+  remediate-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: feature/gocac-finalizacion
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Apply compatible frontend security updates
+        run: npm audit fix
+      - name: Verify clean frontend installation
+        run: npm ci
+      - name: Build frontend
+        run: npm run build
+      - name: Lint frontend
+        run: npm run lint
+      - name: Confirm dependency audit
+        run: npm audit
+      - name: Commit verified frontend lockfile
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "security: apply audited frontend dependency updates"
+            git push origin HEAD:feature/gocac-finalizacion
+          fi
