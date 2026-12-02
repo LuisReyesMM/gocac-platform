@@ -80,4 +80,4 @@ La aplicación ya tiene autenticación JWT en middleware, autorización por role
 - `POST /api/admin/pagos/:id/reembolso`: solicita reembolso total o parcial mediante Stripe, con clave de idempotencia; requiere rol administrador y encabezado `Idempotency-Key`.
 - El acceso se revoca al procesar el evento confirmado `charge.refunded` o el evento de reembolso exitoso; una solicitud pendiente no retira acceso por sí sola.
 
-**Límites actuales:** la conciliación es manual y por lotes de hasta 50 órdenes locales pendientes; no es una conciliación contable diaria automatizada ni una importación exhaustiva de todos los movimientos Stripe. La configuración del webhook, los secretos y el flujo real de pago/reembolso todavía deben verificarse en el entorno de pruebas de Stripe.
+**Límites actuales:** la conciliación es manual y por lotes de hasta 50 órdenes locales pendientes; no es una conciliación contable diaria automatizada ni una importación exhaustiva de todos los movimientos Stripe. La configuración del webhook, los secretos y el flujo real de pago/reembolso todavía deben verificarse en el entorno de pruebas de Stripe. No se han ejecutado cobros ni reembolsos reales.

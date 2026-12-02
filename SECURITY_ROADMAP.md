@@ -15,7 +15,8 @@
 ## Orden y entregables
 
 ### Etapa 1 — Registro financiero, conciliación y reembolsos Stripe
-**Prioridad: crítica.**
+**Prioridad: crítica.**  
+**Estado:** primera implementación backend guardada en la rama de trabajo; falta prueba de extremo a extremo con Stripe CLI, MongoDB de pruebas y cuenta Stripe test.
 
 Entregables:
 - Modelo persistente de orden/compra con usuario, curso, importe, moneda, cupón, estado y referencias de Stripe.
