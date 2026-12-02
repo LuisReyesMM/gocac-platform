@@ -64,7 +64,7 @@ const TeacherDashboard = () => {
       } else {
         mostrarNotificacion("Error: El código ya existe", "error");
       }
-    } catch (error) {
+    } catch {
       mostrarNotificacion("Error de conexión", "error");
     } finally {
       setCargando(false);
