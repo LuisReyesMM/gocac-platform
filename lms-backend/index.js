@@ -168,6 +168,34 @@ async function handleStripeEvent(event) {
     return;
   }
 
+  if (event.type === 'refund.updated') {
+    const refund = event.data.object;
+    let paymentIntentId = typeof refund.payment_intent === 'string'
+      ? refund.payment_intent
+      : refund.payment_intent?.id;
+    if (!paymentIntentId && refund.charge && stripe) {
+      const charge = await stripe.charges.retrieve(typeof refund.charge === 'string' ? refund.charge : refund.charge.id);
+      paymentIntentId = typeof charge.payment_intent === 'string' ? charge.payment_intent : charge.payment_intent?.id;
+    }
+    if (!paymentIntentId) return;
+    const payment = await Payment.findOne({ stripePaymentIntentId: paymentIntentId });
+    if (!payment) throw new Error('Orden asociada al reembolso no encontrada');
+    await Payment.updateOne(
+      { _id: payment._id, 'refunds.stripeRefundId': refund.id },
+      { $set: { 'refunds.$.status': refund.status, 'refunds.$.amount': refund.amount } }
+    );
+    if (['failed', 'canceled'].includes(refund.status)) {
+      await Payment.updateOne(
+        { _id: payment._id, status: 'refund_pending' },
+        { $set: { status: payment.amountRefunded > 0 ? 'partially_refunded' : 'paid' } }
+      );
+    } else if (refund.status === 'succeeded' && refund.charge && stripe) {
+      const charge = await stripe.charges.retrieve(typeof refund.charge === 'string' ? refund.charge : refund.charge.id);
+      await handleRefundedCharge(charge);
+    }
+    return;
+  }
+
   if (event.type === 'charge.dispute.created' || event.type === 'charge.dispute.closed') {
     const dispute = event.data.object;
     const paymentIntentId = typeof dispute.payment_intent === 'string'
@@ -183,7 +211,8 @@ async function handleStripeEvent(event) {
       await revokePaidCourseAccess(payment);
     } else if (dispute.status === 'won' && payment.amountRefunded === 0) {
       await Payment.updateOne({ _id: payment._id }, { $set: { status: 'paid', stripeDisputeId: dispute.id } });
-      await grantPaidCourseAccess(payment);
+      const restoredPayment = await Payment.findById(payment._id);
+      await grantPaidCourseAccess(restoredPayment);
     }
   }
 }

@@ -123,3 +123,7 @@ test('Stripe event ledger requires a unique provider event identifier', async ()
   await assert.doesNotReject(valid.validate());
   assert.ok(StripeEvent.schema.indexes().some(([keys, options]) => keys.stripeEventId === 1 && options.unique));
 });
+
+test('admin payment reconciliation endpoint requires authentication', async () => {
+  assert.equal((await fetch(base + '/api/admin/pagos/conciliar', { method: 'POST' })).status, 401);
+});
