@@ -20,6 +20,18 @@ const storage = new CloudinaryStorage({
 });
 
 // 3. Creamos al "cartero" que usaremos en las rutas
-const upload = multer({ storage: storage });
+const upload = multer({
+  storage,
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, callback) => {
+    const allowedMimeTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!allowedMimeTypes.includes(file.mimetype)) {
+      const error = new Error('Solo se permiten imágenes JPEG, PNG o WEBP');
+      error.status = 400;
+      return callback(error);
+    }
+    callback(null, true);
+  }
+});
 
 module.exports = upload;
