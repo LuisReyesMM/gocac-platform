@@ -13,6 +13,8 @@ const User = require('./models/User');
 const Question = require('./models/Question');
 const Quiz = require('./models/Quiz');
 const Coupon = require('./models/Coupon'); // 🎟️ Modelo de cupones importado
+const Payment = require('./models/Payment');
+const StripeEvent = require('./models/StripeEvent');
 
 // Herramientas
 const upload = require('./middleware/upload');
@@ -54,6 +56,156 @@ app.use(cors({
 }));
 
 // Stripe exige el cuerpo original para verificar la firma.
+async function grantPaidCourseAccess(payment) {
+  const result = await User.updateOne(
+    { _id: payment.userId },
+    { $addToSet: { cursosComprados: payment.courseId } }
+  );
+  if (result.matchedCount !== 1) throw new Error('Usuario de la orden no encontrado');
+}
+
+async function revokePaidCourseAccess(payment) {
+  await User.updateOne(
+    { _id: payment.userId },
+    { $pull: { cursosComprados: payment.courseId } }
+  );
+}
+
+async function handleCheckoutSession(session) {
+  if (session.payment_status !== 'paid') {
+    if (session.status === 'expired') {
+      await Payment.updateOne(
+        { stripeCheckoutSessionId: session.id, status: 'pending' },
+        { $set: { status: 'failed' } }
+      );
+    }
+    return;
+  }
+
+  const metadata = session.metadata || {};
+  let payment;
+  if (mongoose.isValidObjectId(metadata.orderId)) {
+    payment = await Payment.findById(metadata.orderId);
+  } else {
+    // Compatibilidad con sesiones creadas antes del libro de pagos.
+    const expectedAmount = Number(metadata.expectedAmount);
+    if (!mongoose.isValidObjectId(metadata.usuarioId) ||
+        !mongoose.isValidObjectId(metadata.cursoId) ||
+        !Number.isSafeInteger(expectedAmount) || expectedAmount <= 0) {
+      throw new Error('Metadatos de Checkout inválidos');
+    }
+    payment = await Payment.findOneAndUpdate(
+      { stripeCheckoutSessionId: session.id },
+      {
+        $setOnInsert: {
+          userId: metadata.usuarioId,
+          courseId: metadata.cursoId,
+          amount: expectedAmount,
+          currency: 'mxn',
+          status: 'pending',
+          idempotencyKey: `legacy:${session.id}`,
+          couponCode: metadata.couponCode || ''
+        }
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+  }
+
+  if (!payment ||
+      String(payment.userId) !== String(metadata.usuarioId || payment.userId) ||
+      String(payment.courseId) !== String(metadata.cursoId || payment.courseId) ||
+      Number(metadata.expectedAmount) !== payment.amount ||
+      session.mode !== 'payment' ||
+      session.currency !== payment.currency ||
+      session.amount_total !== payment.amount ||
+      (payment.stripeCheckoutSessionId && payment.stripeCheckoutSessionId !== session.id)) {
+    throw new Error('La sesión de Stripe no coincide con la orden');
+  }
+
+  const paymentIntentId = typeof session.payment_intent === 'string'
+    ? session.payment_intent
+    : session.payment_intent?.id;
+  const updated = await Payment.findOneAndUpdate(
+    { _id: payment._id, status: { $in: ['pending', 'paid'] } },
+    {
+      $set: {
+        status: 'paid',
+        stripeCheckoutSessionId: session.id,
+        ...(paymentIntentId ? { stripePaymentIntentId: paymentIntentId } : {}),
+        paidAt: payment.paidAt || new Date()
+      }
+    },
+    { new: true }
+  );
+  if (!updated && payment.status !== 'paid') throw new Error('No fue posible confirmar la orden');
+  await grantPaidCourseAccess(updated || payment);
+}
+
+async function handleStripeEvent(event) {
+  if (event.type === 'checkout.session.completed' ||
+      event.type === 'checkout.session.async_payment_succeeded' ||
+      event.type === 'checkout.session.expired' ||
+      event.type === 'checkout.session.async_payment_failed') {
+    await handleCheckoutSession(event.data.object);
+    if (event.type === 'checkout.session.async_payment_failed') {
+      await Payment.updateOne(
+        { stripeCheckoutSessionId: event.data.object.id, status: 'pending' },
+        { $set: { status: 'failed' } }
+      );
+    }
+    return;
+  }
+
+  if (event.type === 'charge.refunded') {
+    const charge = event.data.object;
+    const paymentIntentId = typeof charge.payment_intent === 'string'
+      ? charge.payment_intent
+      : charge.payment_intent?.id;
+    if (!paymentIntentId || !Number.isSafeInteger(charge.amount_refunded)) return;
+    const payment = await Payment.findOne({ stripePaymentIntentId: paymentIntentId });
+    if (!payment) throw new Error('Orden asociada al reembolso no encontrada');
+    if (charge.amount_refunded > 0) {
+      const updated = await Payment.findOneAndUpdate(
+        { _id: payment._id, amountRefunded: { $lt: charge.amount_refunded } },
+        {
+          $set: {
+            amountRefunded: charge.amount_refunded,
+            status: charge.amount_refunded >= payment.amount ? 'refunded' : 'partially_refunded',
+            refundedAt: new Date(),
+            stripeChargeId: charge.id
+          },
+          ...(charge.refunds?.data?.length ? {
+            $addToSet: { stripeRefundIds: { $each: charge.refunds.data.map(r => r.id) } }
+          } : {})
+        },
+        { new: true }
+      );
+      // Política GO CAC: cualquier reembolso confirmado retira el acceso inmediatamente.
+      if (updated || payment.amountRefunded > 0) await revokePaidCourseAccess(payment);
+    }
+    return;
+  }
+
+  if (event.type === 'charge.dispute.created' || event.type === 'charge.dispute.closed') {
+    const dispute = event.data.object;
+    const paymentIntentId = typeof dispute.payment_intent === 'string'
+      ? dispute.payment_intent
+      : dispute.payment_intent?.id;
+    if (!paymentIntentId) return;
+    const payment = await Payment.findOne({ stripePaymentIntentId: paymentIntentId });
+    if (!payment) throw new Error('Orden asociada a la disputa no encontrada');
+    if (event.type === 'charge.dispute.created') {
+      await Payment.updateOne({ _id: payment._id }, { $set: { status: 'disputed', stripeDisputeId: dispute.id } });
+    } else if (dispute.status === 'lost') {
+      await Payment.updateOne({ _id: payment._id }, { $set: { status: 'chargeback_lost', stripeDisputeId: dispute.id } });
+      await revokePaidCourseAccess(payment);
+    } else if (dispute.status === 'won' && payment.amountRefunded === 0) {
+      await Payment.updateOne({ _id: payment._id }, { $set: { status: 'paid', stripeDisputeId: dispute.id } });
+      await grantPaidCourseAccess(payment);
+    }
+  }
+}
+
 app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
   if (!stripe || !process.env.STRIPE_WEBHOOK_SECRET) return res.sendStatus(503);
   let event;
@@ -61,24 +213,29 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async
     event = stripe.webhooks.constructEvent(req.body, req.get('stripe-signature'), process.env.STRIPE_WEBHOOK_SECRET);
   } catch { return res.sendStatus(400); }
   if (event.livemode !== /^(sk|rk)_live_/.test(process.env.STRIPE_SECRET_KEY)) return res.sendStatus(400);
-  if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
-    const session = event.data.object;
-    if (session.payment_status !== 'paid') return res.json({ received: true });
-    const { usuarioId, cursoId, expectedAmount } = session.metadata || {};
-    const expectedCents = Number(expectedAmount);
-    if (session.mode !== 'payment' || session.currency !== 'mxn' ||
-        !Number.isSafeInteger(expectedCents) || expectedCents <= 0 ||
-        session.amount_total !== expectedCents ||
-        !mongoose.isValidObjectId(usuarioId) || !mongoose.isValidObjectId(cursoId)) {
-      return res.sendStatus(400);
-    }
-    try {
-      if (!await Course.exists({ _id: cursoId })) return res.sendStatus(404);
-      const result = await User.updateOne({ _id: usuarioId }, { $addToSet: { cursosComprados: cursoId } });
-      if (result.matchedCount !== 1) return res.sendStatus(404);
-    } catch { return res.sendStatus(500); }
+
+  let eventRecord;
+  try {
+    eventRecord = await StripeEvent.create({
+      stripeEventId: event.id,
+      eventType: event.type,
+      status: 'processing'
+    });
+  } catch (error) {
+    if (error.code === 11000) return res.json({ received: true, duplicate: true });
+    return res.sendStatus(500);
   }
-  res.json({ received: true });
+
+  try {
+    await handleStripeEvent(event);
+    eventRecord.status = 'processed';
+    eventRecord.processedAt = new Date();
+    await eventRecord.save();
+    return res.json({ received: true });
+  } catch (error) {
+    await StripeEvent.deleteOne({ _id: eventRecord._id });
+    return res.sendStatus(500);
+  }
 });
 app.use(express.json({ limit: '256kb' }));
 
@@ -231,15 +388,44 @@ app.post('/api/create-checkout-session', authenticate, paymentLimiter, async (re
     const clientIdempotencyKey = req.get('Idempotency-Key');
     if (typeof clientIdempotencyKey !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(clientIdempotencyKey)) return res.status(400).json({ error: 'Falta una clave de operación válida; vuelve a intentar el pago' });
     const idempotencyKey = crypto.createHash('sha256').update(`${req.user._id}:${cursoId}:${clientIdempotencyKey}`).digest('hex');
+    const payment = await Payment.findOneAndUpdate(
+      { idempotencyKey },
+      {
+        $setOnInsert: {
+          userId: req.user._id,
+          courseId: curso._id,
+          amount: centavos,
+          currency: 'mxn',
+          couponCode: cupon?.codigo || '',
+          status: 'pending'
+        }
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+    if (String(payment.userId) !== String(req.user._id) ||
+        String(payment.courseId) !== String(curso._id) ||
+        payment.amount !== centavos ||
+        payment.status !== 'pending') {
+      return res.status(409).json({ error: 'Esta operación de pago ya fue utilizada o cambió su importe' });
+    }
     const frontend = process.env.FRONTEND_URL || 'http://localhost:5173';
     const session = await stripe.checkout.sessions.create({
       payment_method_types: ['card'],
       line_items: [{ price_data: { currency: 'mxn', product_data: { name: curso.title }, unit_amount: centavos }, quantity: 1 }],
       mode: 'payment',
-      metadata: { usuarioId: String(req.user._id), cursoId: String(curso._id), expectedAmount: String(centavos), couponCode: cupon?.codigo || '' },
+      metadata: {
+        orderId: String(payment._id),
+        usuarioId: String(req.user._id),
+        cursoId: String(curso._id),
+        expectedAmount: String(centavos),
+        couponCode: cupon?.codigo || ''
+      },
       success_url: `${frontend}/mis-clases?pago=pendiente`,
       cancel_url: `${frontend}/curso/${cursoId}`,
     }, { idempotencyKey });
+    payment.stripeCheckoutSessionId = session.id;
+    payment.checkoutUrl = session.url;
+    await payment.save();
     res.json({ url: session.url });
   } catch (error) { res.status(500).json({ error: 'Error al procesar el pago' }); }
 });
@@ -438,6 +624,58 @@ app.post('/api/cupones/registrar-uso', authenticate, allowRoles('admin'), async 
     res.json({ mensaje: 'Uso registrado' });
   } catch (error) {
     res.status(500).json({ error: 'Error al registrar uso' });
+  }
+});
+
+// Registro financiero y reembolsos: solo administradores.
+app.get('/api/admin/pagos', authenticate, allowRoles('admin'), async (req, res) => {
+  try {
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 25));
+    const payments = await Payment.find()
+      .select('-checkoutUrl -__v')
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean();
+    const total = await Payment.countDocuments();
+    res.json({ payments, page, limit, total, pages: Math.ceil(total / limit) });
+  } catch {
+    res.status(500).json({ error: 'No fue posible consultar el registro de pagos' });
+  }
+});
+
+app.post('/api/admin/pagos/:id/reembolso', authenticate, allowRoles('admin'), paymentLimiter, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: 'Orden inválida' });
+    if (!stripe) return res.status(503).json({ error: 'Stripe no está configurado' });
+    const clientKey = req.get('Idempotency-Key');
+    if (typeof clientKey !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(clientKey)) {
+      return res.status(400).json({ error: 'Se requiere una clave de operación válida' });
+    }
+    const payment = await Payment.findById(req.params.id);
+    if (!payment || !payment.stripePaymentIntentId) return res.status(404).json({ error: 'Pago no encontrado' });
+    if (!['paid', 'partially_refunded'].includes(payment.status)) return res.status(409).json({ error: 'El pago no admite otro reembolso en su estado actual' });
+    const { amount, reason } = req.body || {};
+    if (amount !== undefined && (!Number.isSafeInteger(amount) || amount <= 0 || amount > payment.amount - payment.amountRefunded)) {
+      return res.status(400).json({ error: 'Importe de reembolso inválido (debe expresarse en centavos)' });
+    }
+    if (reason !== undefined && !['duplicate', 'fraudulent', 'requested_by_customer'].includes(reason)) {
+      return res.status(400).json({ error: 'Motivo de reembolso inválido' });
+    }
+    const refundKey = crypto.createHash('sha256').update(`refund:${payment._id}:${clientKey}`).digest('hex');
+    const refund = await stripe.refunds.create({
+      payment_intent: payment.stripePaymentIntentId,
+      ...(amount !== undefined ? { amount } : {}),
+      ...(reason ? { reason } : {})
+    }, { idempotencyKey: refundKey });
+    await Payment.updateOne(
+      { _id: payment._id },
+      { $set: { status: 'refund_pending' }, $addToSet: { stripeRefundIds: refund.id } }
+    );
+    res.json({ mensaje: 'Solicitud de reembolso enviada a Stripe; el acceso se retirará al recibir la confirmación del webhook.', refundId: refund.id, status: refund.status });
+  } catch {
+    res.status(500).json({ error: 'No fue posible solicitar el reembolso' });
   }
 });
 

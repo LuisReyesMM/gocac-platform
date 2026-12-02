@@ -80,3 +80,15 @@ test('production refuses Stripe test keys', () => {
   assert.notEqual(child.status, 0);
   assert.match(child.stderr, /Producción requiere una clave secreta Stripe de modo live/);
 });
+
+test('admin payment ledger requires authentication', async () => {
+  assert.equal((await fetch(base + '/api/admin/pagos')).status, 401);
+});
+
+test('admin refund endpoint requires authentication', async () => {
+  assert.equal((await fetch(base + '/api/admin/pagos/507f1f77bcf86cd799439011/reembolso', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({})
+  })).status, 401);
+});

@@ -60,3 +60,14 @@ La aplicación ya tiene autenticación JWT en middleware, autorización por role
 6. Revisar la configuración real de Render/hosting, Stripe, MongoDB y Cloudinary antes de habilitar producción.
 
 **Regla operativa:** no activar pagos reales ni presentar certificados como oficiales hasta completar las pruebas de integración, la conciliación y la revisión de configuración productiva.
+
+
+## Etapa 1 — Registro financiero y Stripe (implementación inicial)
+
+- Se agregaron modelos persistentes de órdenes/pagos y eventos Stripe con claves únicas para idempotencia.
+- El backend crea la orden pendiente antes de generar Checkout y vincula la sesión mediante metadata de servidor.
+- El webhook procesa confirmaciones, expiraciones, fallos, reembolsos y disputas; los eventos duplicados se reconocen mediante un identificador único.
+- La política aprobada por GO CAC retira el curso del usuario al recibir la confirmación Stripe de cualquier importe reembolsado. El panel financiero y el endpoint de reembolso están restringidos a administradores.
+- Los reembolsos se solicitan desde el backend; la solicitud no retira el acceso por sí sola. La revocación ocurre al recibir el evento confirmado de Stripe.
+- Los eventos de disputa abierta quedan registrados como disputados; una disputa perdida revoca el acceso y una ganada lo restaura si no hubo reembolso. Esta regla es operativa provisional y debe confirmarse como política comercial.
+- La reconciliación automática programada, los reportes de diferencias, la integración Stripe CLI y las pruebas con MongoDB real permanecen pendientes.
