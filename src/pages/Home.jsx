@@ -1,314 +1,301 @@
-import { apiFetch } from '../api';
-import React, { useState, useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { apiFetch } from '../api';
 import Hero from '../components/Hero';
 import CourseCard from '../components/CourseCard';
+import './Home.css';
 
-// ==========================================
-// DATOS ESTÁTICOS PARA LA LANDING PAGE
-// ==========================================
+const normalize = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-// 1. Categorías ahora tienen íconos
-const categorias = [
-  { nombre: 'Negocios', icono: '💼' },
-  { nombre: 'Inteligencia artificial', icono: '✨' },
-  { nombre: 'Ciencia de Datos', icono: '📈' },
-  { nombre: 'Ciencias de la Computación', icono: '💻' },
-  { nombre: 'Tecnología de información', icono: '🖥️' },
-  { nombre: 'Desarrollo Personal', icono: '🚀' },
-  { nombre: 'Cuidado de la salud', icono: '⚕️' },
-  { nombre: 'Matemáticas y lógica', icono: '➗' }
-];
-
-// 2. Datos para replicar las 3 columnas de "Cursos de Moda"
-const columnasCursos = [
-  {
-    titulo: "Más populares →",
-    cursos: [
-      { titulo: "Gestión de proyectos de Google", empresa: "Google", logo: "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/google/google-original.svg", tipo: "Certificado profesional", rating: "4.8", img: "https://images.unsplash.com/photo-1573164713988-8665fc963095?auto=format&fit=crop&w=150&q=80" },
-      { titulo: "Fundamentos de la administración de proyectos", empresa: "Google", logo: "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/google/google-original.svg", tipo: "Curso", rating: "4.9", img: "https://images.unsplash.com/photo-1531482615713-2afd69097998?auto=format&fit=crop&w=150&q=80" },
-      { titulo: "Python para ciencia de datos, IA y desarrollo", empresa: "IBM", logo: "https://upload.wikimedia.org/wikipedia/commons/5/51/IBM_logo.svg", tipo: "Curso", rating: "4.6", img: "https://images.unsplash.com/photo-1526379095098-d400fd0bf935?auto=format&fit=crop&w=150&q=80" }
-    ]
-  },
-  {
-    titulo: "Destacado semanal →",
-    cursos: [
-      { titulo: "Gestión de proyectos de Google", empresa: "Google", logo: "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/google/google-original.svg", tipo: "Certificado profesional", rating: "4.8", img: "https://images.unsplash.com/photo-1573164713988-8665fc963095?auto=format&fit=crop&w=150&q=80" },
-      { titulo: "Analista de datos de Microsoft Power BI", empresa: "Microsoft", logo: "https://upload.wikimedia.org/wikipedia/commons/4/44/Microsoft_logo.svg", tipo: "Certificado profesional", rating: "4.6", img: "https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=150&q=80" },
-      { titulo: "Academia Intuit Contabilidad", empresa: "Intuit", logo: "https://upload.wikimedia.org/wikipedia/commons/3/30/Intuit_Logo.svg", tipo: "Certificado profesional", rating: "4.6", img: "https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=150&q=80" }
-    ]
-  },
-  {
-    titulo: "Conocimientos de IA demandados →",
-    cursos: [
-      { titulo: "Google IA", empresa: "Google", logo: "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/google/google-original.svg", tipo: "Certificado profesional", rating: "4.8", img: "https://images.unsplash.com/photo-1485827404703-89b55fcc595e?auto=format&fit=crop&w=150&q=80" },
-      { titulo: "Fundamentos de Prompting para IA", empresa: "Google", logo: "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/google/google-original.svg", tipo: "Especialización", rating: "4.8", img: "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=150&q=80" },
-      { titulo: "Fundamentos de IA de Google", empresa: "Google", logo: "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/google/google-original.svg", tipo: "Especialización", rating: "4.8", img: "https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=150&q=80" }
-    ]
-  }
-];
-
-// 3. Datos para el banner de Novedades
-const cursosNovedades = [
-  { titulo: "Google IA", empresa: "Google", tipo: "Certificado profesional", rating: "4.8", img: "https://images.unsplash.com/photo-1573164713988-8665fc963095?auto=format&fit=crop&w=400&q=80" },
-  { titulo: "Ingeniería de IA generativa", empresa: "Microsoft", tipo: "Certificado profesional", rating: "4.6", img: "https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=400&q=80" },
-  { titulo: "AI SEO & GEO: Aumente la visibilidad", empresa: "Coursera", tipo: "Certificado profesional", rating: "4.7", img: "https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=400&q=80" },
-  { titulo: "Gestión de personal de Google", empresa: "Google", tipo: "Especialización", rating: "4.8", img: "https://images.unsplash.com/photo-1531482615713-2afd69097998?auto=format&fit=crop&w=400&q=80" }
-];
-
-
-const carreras = [
-  { titulo: 'Analista de datos', descripcion: 'Recopila e interpreta datos para la toma de decisiones.', salario: '$173,118 MXN', vacantes: '10,683', color: 'bg-orange-100/50', emoji: '📊' },
-  { titulo: 'Ingeniero de IA', descripcion: 'Construye y optimiza modelos de inteligencia artificial.', salario: '$250,000 MXN', vacantes: '5,020', color: 'bg-yellow-100/50', emoji: '🤖' },
-  { titulo: 'Analista de ciberseguridad', descripcion: 'Supervisa redes para protegerlas de amenazas complejas.', salario: '$167,596 MXN', vacantes: '2,705', color: 'bg-blue-100/50', emoji: '🛡️' },
-  { titulo: 'Especialista en marketing', descripcion: 'Gestiona campañas digitales y optimiza SEO global.', salario: '$153,239 MXN', vacantes: '9,008', color: 'bg-purple-100/50', emoji: '📱' }
-];
-
-const testimoniosRaw = [
-  { nombre: 'Sarah W.', inicial: 'S', texto: '"La reputación de los contenidos de alta calidad de GOCAC me permitieron sumergirme en el análisis de datos."' },
-  { nombre: 'Noeris B.', inicial: 'N', texto: '"GOCAC me devolvió la confianza y me enseñó que podía soñar a lo grande."' },
-  { nombre: 'Abdullahi M.', inicial: 'A', texto: '"Ahora me siento más preparado para asumir funciones de liderazgo."' }
+const benefits = [
+  ['01', 'Formación continua', 'Explora programas y consulta sus temarios.'],
+  ['02', 'Aprende a tu ritmo', 'Retoma tus clases desde tu cuenta.'],
+  ['03', 'Evalúa tu progreso', 'Consulta las evaluaciones disponibles en tus cursos.'],
 ];
 
 const faqs = [
-  '¿Están acreditados los certificados de GOCAC?',
-  '¿Merece la pena un certificado profesional?',
-  '¿Ofrece GOCAC cursos gratuitos en línea?'
+  ['¿Cómo comienzo?', 'Explora el catálogo, consulta el detalle de un curso e inicia sesión para inscribirte.'],
+  ['¿Puedo retomar mis clases?', 'Accede a Mis clases desde tu cuenta para continuar tus cursos inscritos.'],
+  ['¿Todos los cursos incluyen certificado?', 'Consulta las condiciones del curso. La emisión depende de los requisitos correspondientes.'],
+  ['¿Dónde consulto el precio de un curso?', 'Abre el detalle del curso para consultar su precio y las condiciones de inscripción.'],
+  ['¿Necesito experiencia previa?', 'Consulta los requisitos y el temario de cada programa antes de inscribirte.'],
 ];
 
-// ==========================================
-// COMPONENTE PRINCIPAL
-// ==========================================
-const Home = () => {
-  const [cursos, setCursos] = useState([]);
+const areas = [
+  [
+    'Medicina',
+    'Actualización clínica y conocimientos para la práctica profesional.',
+    'https://images.pexels.com/photos/8376277/pexels-photo-8376277.jpeg?auto=compress&cs=tinysrgb&w=900',
+  ],
+  [
+    'Enfermería',
+    'Atención integral, seguimiento del paciente y práctica asistencial.',
+    'https://images.pexels.com/photos/7089401/pexels-photo-7089401.jpeg?auto=compress&cs=tinysrgb&w=900',
+  ],
+  [
+    'Odontología',
+    'Prevención, salud bucodental y procedimientos especializados.',
+    'https://images.pexels.com/photos/3845810/pexels-photo-3845810.jpeg?auto=compress&cs=tinysrgb&w=900',
+  ],
+  [
+    'Nutrición',
+    'Alimentación saludable, bienestar y orientación nutricional.',
+    'https://images.pexels.com/photos/5938367/pexels-photo-5938367.jpeg?auto=compress&cs=tinysrgb&w=900',
+  ],
+  [
+    'Psicología',
+    'Salud mental, acompañamiento emocional y herramientas terapéuticas.',
+    'https://images.pexels.com/photos/7176026/pexels-photo-7176026.jpeg?auto=compress&cs=tinysrgb&w=900',
+  ],
+  [
+    'Salud pública',
+    'Prevención, comunidad y estrategias para el cuidado colectivo.',
+    'https://images.pexels.com/photos/7088530/pexels-photo-7088530.jpeg?auto=compress&cs=tinysrgb&w=900',
+  ],
+];
+
+const advantages = [
+  ['book', 'Formación continua', 'Consulta los temarios y elige contenidos acordes con tus objetivos profesionales.'],
+  ['screen', 'Aprendizaje flexible', 'Accede a tus clases en línea y continúa desde tu cuenta cuando lo necesites.'],
+  ['check', 'Evalúa tus conocimientos', 'Consulta las evaluaciones y requisitos de cada programa.'],
+];
+
+const reviewCards = [
+  {
+    title: 'Experiencias reales',
+    text: 'Prepararemos este espacio para mostrar reseñas verificadas de estudiantes y profesionales del área de la salud.',
+    image: 'https://images.pexels.com/photos/7088524/pexels-photo-7088524.jpeg?auto=compress&cs=tinysrgb&w=500',
+  },
+  {
+    title: 'Comunidad en crecimiento',
+    text: 'El objetivo es que GO CAC transmita profesionalismo, cercanía y confianza desde el primer vistazo.',
+    image: 'https://images.pexels.com/photos/5452293/pexels-photo-5452293.jpeg?auto=compress&cs=tinysrgb&w=500',
+  },
+  {
+    title: 'Aprendizaje con enfoque humano',
+    text: 'Diseñamos una plataforma clara y elegante para acompañar la formación de nuestra comunidad.',
+    image: 'https://images.pexels.com/photos/7659563/pexels-photo-7659563.jpeg?auto=compress&cs=tinysrgb&w=500',
+  },
+];
+
+function MedicalIcon({ kind }) {
+  const paths = {
+    book: 'M3 5 Q8 3 12 6 Q16 3 21 5 V19 Q16 17 12 20 Q8 17 3 19 Z M12 6 V20',
+    screen: 'M3 4 H21 V16 H3 Z M8 21 H16 M12 16 V21',
+    check: 'M12 2 L21 6 V12 Q21 18 12 22 Q3 18 3 12 V6 Z M8 12 L11 15 L16 9',
+    medical: 'M12 3 V21 M3 12 H21',
+  };
+  return (
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={paths[kind] || paths.medical} />
+    </svg>
+  );
+}
+
+export default function Home() {
+  const [courses, setCourses] = useState([]);
+  const [status, setStatus] = useState('loading');
+  const [attempt, setAttempt] = useState(0);
+  const [category, setCategory] = useState('');
+  const [expanded, setExpanded] = useState(false);
   const location = useLocation();
-
-  // INTELIGENCIA DEL CARRUSEL DE TESTIMONIOS
-  const [indiceTestimonio, setIndiceTestimonio] = useState(0);
-  const totalTestimonios = testimoniosRaw.length;
-  const testimoniosVisiblesNum = 3; 
-
-  const siguienteTestimonio = () => setIndiceTestimonio((prev) => (prev + 1) % totalTestimonios);
-  const anteriorTestimonio = () => setIndiceTestimonio((prev) => (prev - 1 + totalTestimonios) % totalTestimonios);
-
-  const testimoniosAMostrar = Array.from({ length: testimoniosVisiblesNum }).map((_, i) => {
-    return testimoniosRaw[(indiceTestimonio + i) % totalTestimonios];
-  });
+  const search = new URLSearchParams(location.search).get('search') || '';
 
   useEffect(() => {
-    apiFetch('/api/cursos')
-      .then(respuesta => respuesta.json())
-      .then(datosReales => setCursos(datosReales))
-      .catch(error => console.error("Error al cargar los cursos:", error));
-  }, []);
+    const controller = new AbortController();
+    apiFetch('/api/cursos', { signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw Error('API');
+        return r.json();
+      })
+      .then((data) => {
+        if (!Array.isArray(data)) throw Error('Formato');
+        setCourses(data);
+        setStatus('ready');
+      })
+      .catch((e) => {
+        if (e.name !== 'AbortError') setStatus('error');
+      });
 
-  const queryParams = new URLSearchParams(location.search);
-  const searchQuery = queryParams.get('search') || '';
+    return () => controller.abort();
+  }, [attempt]);
 
-  const cursosFiltrados = cursos.filter(curso => 
-    curso.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
-    curso.partnerName.toLowerCase().includes(searchQuery.toLowerCase())
+  const categories = useMemo(
+    () => [...new Set(courses.map((c) => c.category).filter(Boolean))],
+    [courses]
   );
 
-  return (
-    <>
-      <Hero />
-      
-      {searchQuery ? (
-        <div className="px-4 sm:px-6 lg:px-8 mb-20 min-h-[50vh]">
-          <div className="max-w-7xl mx-auto mt-12">
-            <h2 className="text-3xl font-bold text-gray-900 mb-8 border-b pb-4">
-              Resultados para "{searchQuery}"
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-              {cursosFiltrados.length > 0 ? (
-                cursosFiltrados.map((curso) => <CourseCard key={curso._id} course={curso} />)
-              ) : (
-                <div className="col-span-full text-center py-16 bg-gray-50 rounded-2xl border border-gray-100">
-                  <p className="text-gray-500 text-lg">No se encontraron cursos que coincidan con tu búsqueda.</p>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      ) : (
-        
-        <div className="flex flex-col pt-16">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full space-y-16 mb-24">
-            
-            {/* 👇 EL NUEVO DISEÑO DE "CURSOS DE MODA" (REPLICA EXACTA) 👇 */}
-            <section>
-              <h2 className="text-2xl font-bold text-gray-900 tracking-tight mb-6">Cursos de moda</h2>
-              
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {columnasCursos.map((columna, idx) => (
-                  <div key={idx} className="bg-[#eef2f6] rounded-2xl p-6 shadow-inner border border-blue-50/50">
-                    <h3 className="font-bold text-gray-900 mb-4 hover:underline cursor-pointer flex items-center gap-1 text-lg">
-                      {columna.titulo}
-                    </h3>
-                    <div className="space-y-4">
-                      {columna.cursos.map((curso, cIdx) => (
-                         <div key={cIdx} className="bg-white p-3 rounded-xl flex gap-4 shadow-sm hover:shadow-md transition-shadow cursor-pointer border border-transparent hover:border-gray-200">
-                           <img src={curso.img} alt={curso.titulo} className="w-16 h-16 rounded-lg object-cover border border-gray-100" />
-                           <div className="flex-1 flex flex-col justify-center">
-                             <div className="flex items-center gap-1.5 text-xs text-gray-500 mb-1">
-                               <img src={curso.logo} alt={curso.empresa} className="w-3.5 h-3.5 object-contain" /> {curso.empresa}
-                             </div>
-                             <h4 className="font-bold text-sm leading-tight text-gray-900">{curso.titulo}</h4>
-                             <div className="flex items-center gap-2 text-xs text-gray-500 mt-1.5">
-                               <span>{curso.tipo}</span>
-                               <span className="flex items-center text-yellow-500 font-bold">★ <span className="text-gray-500 font-normal ml-0.5">{curso.rating}</span></span>
-                             </div>
-                           </div>
-                         </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-            {/* 👆 FIN DEL REDISEÑO "CURSOS DE MODA" 👆 */}
+  const filtered = useMemo(
+    () =>
+      courses.filter(
+        (c) =>
+          (search || !category || c.category === category) &&
+          [c.title, c.description, c.category, c.partnerName, c.type].some((v) =>
+            normalize(v).includes(normalize(search))
+          )
+      ),
+    [category, courses, search]
+  );
 
-            {/* 👇 NUEVO DISEÑO "EXPLORAR CATEGORÍAS" CON ÍCONOS 👇 */}
-            <section>
-              <h2 className="text-2xl font-bold text-gray-900 mb-6 tracking-tight">Explorar categorías</h2>
-              <div className="flex flex-wrap gap-3">
-                {categorias.map((cat, idx) => (
-                  <Link 
-                    key={idx} 
-                    to={`/?search=${cat.nombre}`} 
-                    className="flex items-center gap-2 bg-white border border-gray-300 rounded-full px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 hover:shadow-sm transition-all duration-300"
-                  >
-                    <span className="text-lg">{cat.icono}</span> {cat.nombre}
+  const shown = search || expanded ? filtered : filtered.slice(0, 6);
+
+  return (
+    <div className="gc-home">
+      <div className="gc-home__container">
+        {!search && (
+          <>
+            <Hero count={status === 'ready' ? courses.length : 0} />
+
+            <div className="gc-home__trust-bar">
+              {benefits.map(([n, t, d]) => (
+                <article className="gc-home__trust-item" key={n}>
+                  <strong>{t}</strong>
+                  <span>{d}</span>
+                </article>
+              ))}
+            </div>
+
+            <section className="gc-home__section">
+              <span className="gc-home__eyebrow">Áreas destacadas</span>
+              <h2 className="gc-home__heading">Explora las ciencias de la salud</h2>
+              <p className="gc-home__intro">
+                Un inicio más profesional también necesita imágenes reales. Estas áreas ayudan a que GO CAC
+                se sienta más confiable, cercana y especializada en formación en salud.
+              </p>
+              <div className="gc-home__areas">
+                {areas.map(([title, desc, image]) => (
+                  <Link key={title} to={`/?search=${encodeURIComponent(title)}#catalogo`} className="gc-home__category-card gc-home__category-card--photo">
+                    <img src={image} alt={title} className="gc-home__category-photo" />
+                    <div className="gc-home__category-body">
+                      <div className="gc-home__category-icon">
+                        <MedicalIcon kind="medical" />
+                      </div>
+                      <h3>{title}</h3>
+                      <p>{desc}</p>
+                      <span className="gc-home__area-link">Explorar →</span>
+                    </div>
                   </Link>
                 ))}
               </div>
             </section>
-            {/* 👆 FIN CATEGORÍAS 👆 */}
+          </>
+        )}
 
-            {/* 👇 NUEVO BANNER "NOVEDADES" DESLIZABLE 👇 */}
-            <section className="bg-gradient-to-r from-blue-600 via-blue-500 to-emerald-400 rounded-3xl relative overflow-hidden shadow-xl">
-              <div className="flex flex-col lg:flex-row gap-8 p-10 relative z-10">
-                <div className="lg:w-1/4 text-white flex flex-col justify-center shrink-0">
-                  <h2 className="text-3xl font-bold mb-6">Novedades</h2>
-                  <button className="bg-white text-blue-600 font-bold px-6 py-3 rounded-lg w-max flex items-center gap-2 hover:bg-gray-50 transition-colors shadow-md">
-                    Explorar cursos <span className="text-lg">→</span>
-                  </button>
-                </div>
-                
-                {/* Contenedor con scroll horizontal */}
-                <div className="lg:w-3/4 flex gap-6 overflow-x-auto pb-4 pt-2 px-2 scrollbar-hide snap-x">
-                   {cursosNovedades.map((curso, idx) => (
-                     <div key={idx} className="bg-white rounded-xl overflow-hidden min-w-[280px] w-[280px] shrink-0 shadow-lg snap-start hover:-translate-y-1 transition-transform cursor-pointer">
-                       <div className="h-32 bg-gray-200 relative">
-                         <img src={curso.img} className="w-full h-full object-cover" alt={curso.titulo} />
-                         <div className="absolute top-2 left-2 bg-white rounded-sm p-1 shadow-sm">
-                           <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/google/google-original.svg" className="w-5 h-5 object-contain" />
-                         </div>
-                       </div>
-                       <div className="p-5">
-                         <div className="text-xs text-gray-500 mb-1 flex items-center gap-1">
-                           <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/google/google-original.svg" className="w-3 h-3" /> {curso.empresa}
-                         </div>
-                         <h3 className="font-bold text-gray-900 mb-6 h-12">{curso.titulo}</h3>
-                         <div className="text-xs text-gray-500 space-y-1">
-                           <p>{curso.tipo}</p>
-                           <p className="font-bold flex items-center gap-1 text-gray-700">
-                             <span className="text-yellow-500">★</span> {curso.rating}
-                           </p>
-                         </div>
-                       </div>
-                     </div>
-                   ))}
-                </div>
-              </div>
-            </section>
-            {/* 👆 FIN NOVEDADES 👆 */}
-
-            {/* 3. EXPLORAR CARRERAS */}
-            <section>
-              <div className="flex items-center gap-4 mb-8">
-                <h2 className="text-3xl font-bold text-gray-900 tracking-tight">Explorar carreras</h2>
-                <span className="text-blue-600 font-bold hover:underline cursor-pointer text-sm mt-2">Explorar todo →</span>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                {carreras.map((carrera, idx) => (
-                  <div key={idx} className="bg-white border border-gray-100 rounded-2xl overflow-hidden hover:shadow-xl transition-shadow duration-300 flex flex-col group shadow-sm">
-                    <div className={`h-36 ${carrera.color} flex items-center justify-center relative`}>
-                      <div className="absolute inset-0 opacity-30 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-white to-transparent"></div>
-                      <span className="text-6xl relative z-10 group-hover:scale-110 transition-transform duration-500">{carrera.emoji}</span>
-                    </div>
-                    <div className="p-6 flex-1 flex flex-col">
-                      <h3 className="font-bold text-xl text-gray-900 mb-3">{carrera.titulo}</h3>
-                      <p className="text-sm text-gray-500 mb-6 flex-1 leading-relaxed">{carrera.descripcion}</p>
-                      
-                      <div className="border-t border-gray-100 pt-5 space-y-1">
-                        <p className="text-sm font-bold text-gray-900">{carrera.salario} <span className="font-normal text-gray-500 text-xs">mediana</span></p>
-                        <p className="text-sm font-bold text-gray-900">{carrera.vacantes} <span className="font-normal text-gray-500 text-xs">vacantes</span></p>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          </div>
-
-          {/* BLOQUE DE CONFIANZA */}
-          <div className="bg-gray-50 py-24 border-y border-gray-200">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full space-y-24">
-              
-              <section className="relative">
-                <h2 className="text-4xl font-extrabold text-gray-900 mb-12 text-center tracking-tighter">
-                  Por qué la gente elige GOCAC
-                </h2>
-                
-                <div className="relative px-8">
-                  <button onClick={anteriorTestimonio} className="absolute -left-6 top-1/2 -translate-y-1/2 z-20 bg-white p-3 rounded-full shadow-lg border border-gray-200 text-blue-600 hover:bg-gray-50 hover:scale-110 transition-all duration-300 hidden md:flex">
-                    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M15 19l-7-7 7-7" /></svg>
-                  </button>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-                    {testimoniosAMostrar.map((testimonio, idx) => (
-                      <div key={`${indiceTestimonio}-${idx}`} className="bg-white border border-gray-100 p-8 rounded-2xl shadow-sm hover:shadow-xl transition-all duration-300 relative">
-                        <div className="absolute text-blue-100 text-7xl top-4 right-6 font-serif opacity-70">"</div>
-                        <div className="flex items-center gap-4 mb-6 relative z-10">
-                          <div className="w-14 h-14 bg-gradient-to-br from-blue-100 to-indigo-100 text-blue-700 rounded-full flex items-center justify-center text-xl font-bold shadow-inner border border-blue-200/50">
-                            {testimonio.inicial}
-                          </div>
-                          <h4 className="font-bold text-gray-900 text-lg">{testimonio.nombre}</h4>
-                        </div>
-                        <p className="text-gray-600 leading-relaxed relative z-10 text-sm italic">{testimonio.texto}</p>
-                      </div>
-                    ))}
-                  </div>
-
-                  <button onClick={siguienteTestimonio} className="absolute -right-6 top-1/2 -translate-y-1/2 z-20 bg-white p-3 rounded-full shadow-lg border border-gray-200 text-blue-600 hover:bg-gray-50 hover:scale-110 transition-all duration-300 hidden md:flex">
-                    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M9 5l7 7-7 7" /></svg>
-                  </button>
-                </div>
-              </section>
-
+        <section className="gc-home__section" id="catalogo">
+          <div className="gc-home__section-header">
+            <div>
+              <span className="gc-home__eyebrow">Aprendizaje en línea</span>
+              <h2 className="gc-home__heading">{search ? `Resultados para “${search}”` : 'Explora nuestro catálogo'}</h2>
             </div>
+            {search && <Link to="/#catalogo">Ver todos los cursos →</Link>}
           </div>
 
-          <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 w-full py-24">
-            <section>
-              <h2 className="text-3xl font-bold text-gray-900 mb-8 tracking-tight">Preguntas frecuentes</h2>
-              <div className="border border-gray-200 rounded-2xl bg-white shadow-sm overflow-hidden">
-                {faqs.map((faq, idx) => (
-                  <div key={idx} className="border-b border-gray-200 py-6 flex justify-between items-center cursor-pointer hover:bg-gray-50 px-8 transition-colors group">
-                    <h3 className="font-bold text-gray-700 text-lg group-hover:text-blue-700 transition-colors">{faq}</h3>
-                    <span className="text-gray-400 font-bold text-2xl group-hover:text-blue-600 transition-colors">+</span>
-                  </div>
+          {!search && (
+            <div className="gc-home__filters" aria-label="Filtrar por categoría">
+              {['', ...categories].map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  aria-pressed={category === c}
+                  onClick={() => {
+                    setCategory(c);
+                    setExpanded(false);
+                  }}
+                >
+                  {c || 'Todos los cursos'}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {status === 'loading' ? (
+            <p className="gc-home__empty" role="status">Cargando cursos…</p>
+          ) : status === 'error' ? (
+            <div className="gc-home__empty" role="alert">
+              No pudimos cargar el catálogo.{' '}
+              <button onClick={() => { setStatus('loading'); setAttempt((a) => a + 1); }}>Reintentar</button>
+            </div>
+          ) : shown.length ? (
+            <>
+              <p className="gc-home__count">{filtered.length} cursos disponibles</p>
+              <div className="gc-home__featured-grid">
+                {shown.map((c) => (
+                  <CourseCard key={c._id} course={c} />
+                ))}
+              </div>
+              {!search && filtered.length > 6 && (
+                <button className="gc-home-btn gc-home-btn--secondary gc-home__more" onClick={() => setExpanded((v) => !v)}>
+                  {expanded ? 'Mostrar menos' : 'Ver todos los cursos'}
+                </button>
+              )}
+            </>
+          ) : (
+            <p className="gc-home__empty">No encontramos cursos para esta selección.</p>
+          )}
+        </section>
+
+        {!search && (
+          <>
+            <section className="gc-home__section">
+              <span className="gc-home__eyebrow">Ventajas de GO CAC</span>
+              <h2 className="gc-home__heading">Tu desarrollo profesional, a tu ritmo</h2>
+              <div className="gc-home__value-grid gc-home__restored-grid">
+                {advantages.map(([icon, title, desc]) => (
+                  <article key={title} className="gc-home__value-card">
+                    <div className="gc-home__value-icon">
+                      <MedicalIcon kind={icon} />
+                    </div>
+                    <h3>{title}</h3>
+                    <p>{desc}</p>
+                  </article>
                 ))}
               </div>
             </section>
-          </div>
 
-        </div>
-      )}
-    </>
+            <section className="gc-home__section">
+              <span className="gc-home__eyebrow">Comunidad GO CAC</span>
+              <h2 className="gc-home__heading">Opiniones de nuestros estudiantes</h2>
+              <p className="gc-home__intro">
+                Conservamos la sección de reseñas, pero sin inventar testimonios. Dejamos un diseño profesional
+                listo para recibir experiencias reales de tu comunidad.
+              </p>
+              <div className="gc-home__reviews-grid gc-home__restored-grid">
+                {reviewCards.map((review) => (
+                  <article key={review.title} className="gc-home__review-card gc-home__review-card--photo">
+                    <img src={review.image} alt={review.title} className="gc-home__review-photo" />
+                    <div className="gc-home__review-content">
+                      <div className="gc-home__review-stars" aria-hidden="true">☆ ☆ ☆ ☆ ☆</div>
+                      <h3>{review.title}</h3>
+                      <p>{review.text}</p>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+
+            <section className="gc-home__section">
+              <span className="gc-home__eyebrow">Estamos para orientarte</span>
+              <h2 className="gc-home__heading">Preguntas frecuentes</h2>
+              <div className="gc-home__faq-list">
+                {faqs.map(([q, a]) => (
+                  <details key={q}>
+                    <summary>{q}</summary>
+                    <p>{a}</p>
+                  </details>
+                ))}
+              </div>
+            </section>
+
+            <section className="gc-home__cta">
+              <div>
+                <h3>Da el siguiente paso en tu formación.</h3>
+                <p>Descubre los cursos disponibles y elige tu próximo objetivo de aprendizaje.</p>
+              </div>
+              <a href="#catalogo" className="gc-home-btn gc-home-btn--secondary">Explorar cursos →</a>
+            </section>
+          </>
+        )}
+      </div>
+    </div>
   );
-};
-
-export default Home;
+}
