@@ -1,4 +1,47 @@
-require('dotenv').config();
+const isTestEnvironment = process.env.GOCAC_ENV === 'test';
+
+const envResult = require('dotenv').config({
+  path: isTestEnvironment ? '.env.test' : '.env',
+  override: isTestEnvironment
+});
+
+if (isTestEnvironment) {
+  if (envResult.error) {
+    throw new Error('No se pudo cargar .env.test');
+  }
+
+  const config = envResult.parsed || {};
+  const uri = new URL(config.MONGO_URI || '');
+
+  if (
+    uri.pathname !== '/gocac-test' ||
+    uri.username !== 'gocac_test_app'
+  ) {
+    throw new Error('Base de datos de pruebas incorrecta');
+  }
+
+  if (
+    config.STRIPE_SECRET_KEY &&
+    !/^(sk|rk)_test_/.test(config.STRIPE_SECRET_KEY)
+  ) {
+    throw new Error('Solo se permiten claves Stripe de prueba');
+  }
+
+  for (const key of [
+    'STRIPE_SECRET_KEY',
+    'STRIPE_WEBHOOK_SECRET',
+    'CLOUDINARY_CLOUD_NAME',
+    'CLOUDINARY_API_KEY',
+    'CLOUDINARY_API_SECRET'
+  ]) {
+    process.env[key] = config[key] || '';
+  }
+
+  process.env.NODE_ENV = 'development';
+
+  console.log('GO CAC: ENTORNO DE PRUEBAS ACTIVO');
+}
+
 const express = require('express');
 const crypto = require('crypto');
 const mongoose = require('mongoose');
