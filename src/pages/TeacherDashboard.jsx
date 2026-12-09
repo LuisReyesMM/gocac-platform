@@ -71,27 +71,66 @@ const TeacherDashboard = () => {
     }
   };
 
-  const handleCrearCurso = async (e) => {
-    e.preventDefault();
-    setCargando(true);
-    try {
-      const res = await apiFetch('/api/cursos', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...nuevoCurso, modulos: [] }) 
-      });
-      if (res.ok) {
-        setNuevoCurso({ title: '', description: '', category: '', image: '', price: '', type: 'Curso Online', partnerName: localStorage.getItem('nombreUsuario') });
-        setVistaActual('lista');
-        cargarCursos();
-        mostrarNotificacion("Curso creado con éxito");
-      }
-    } catch {
-      mostrarNotificacion("Error al conectar con el servidor", "error");
-    } finally {
-      setCargando(false);
+
+const handleCrearCurso = async (e) => {
+  e.preventDefault();
+  setCargando(true);
+
+  try {
+    const precio = Number(nuevoCurso.price);
+
+    if (
+      String(nuevoCurso.price).trim() === '' ||
+      !Number.isFinite(precio) ||
+      precio < 0
+    ) {
+      throw new Error('Ingresa un precio válido');
     }
-  };
+
+    const res = await apiFetch('/api/cursos', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        ...nuevoCurso,
+        price: precio,
+        modulos: []
+      })
+    });
+
+    const data = await res.json();
+
+    if (!res.ok) {
+      throw new Error(data.error || 'No se pudo crear el curso');
+    }
+
+    setNuevoCurso({
+      title: '',
+      description: '',
+      category: '',
+      image: '',
+      price: '',
+      type: 'Curso Online',
+      partnerName:
+        localStorage.getItem('nombreUsuario') ||
+        'Instructor GOCAC'
+    });
+
+    cargarCursos();
+
+    // Abrir directamente el editor del curso recién creado
+    abrirEditor(data);
+
+    mostrarNotificacion('Curso creado con éxito');
+
+  } catch (error) {
+    mostrarNotificacion(error.message, 'error');
+  } finally {
+    setCargando(false);
+  }
+};
+
 
   const abrirEditor = (curso) => {
     setCursoEditando(curso.modulos ? curso : { ...curso, modulos: [] });
@@ -125,25 +164,73 @@ const TeacherDashboard = () => {
     setCursoEditando({ ...cursoEditando, modulos: nuevosModulos });
   };
 
-  const guardarTemario = async () => {
-    setCargando(true);
-    try {
-      const res = await apiFetch(`/api/cursos/${cursoEditando._id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(cursoEditando)
-      });
-      if (res.ok) {
-        setVistaActual('lista');
-        cargarCursos();
-        mostrarNotificacion("Cambios en el temario guardados correctamente");
-      }
-    } catch {
-      mostrarNotificacion("Ocurrió un error al guardar el temario", "error");
-    } finally {
-      setCargando(false);
+
+const guardarTemario = async () => {
+  setCargando(true);
+
+  try {
+    const precio = Number(cursoEditando.price);
+
+    if (
+      String(cursoEditando.price ?? '').trim() === '' ||
+      !Number.isFinite(precio) ||
+      precio < 0
+    ) {
+      throw new Error('Ingresa un precio válido');
     }
-  };
+
+    if (
+      !cursoEditando.title?.trim() ||
+      !cursoEditando.image?.trim() ||
+      !cursoEditando.partnerName?.trim() ||
+      !cursoEditando.type?.trim()
+    ) {
+      throw new Error('Completa los campos obligatorios');
+    }
+
+    const portada = new URL(cursoEditando.image.trim());
+
+    if (portada.protocol !== 'https:') {
+      throw new Error('La portada debe utilizar una URL HTTPS');
+    }
+
+    const res = await apiFetch(
+      `/api/cursos/${cursoEditando._id}`,
+      {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          ...cursoEditando,
+          price: precio,
+          image: portada.href
+        })
+      }
+    );
+
+    const data = await res.json();
+
+    if (!res.ok) {
+      throw new Error(
+        data.error || 'No se pudieron guardar los cambios'
+      );
+    }
+
+    setVistaActual('lista');
+    cargarCursos();
+
+    mostrarNotificacion(
+      'Información y temario guardados correctamente'
+    );
+
+  } catch (error) {
+    mostrarNotificacion(error.message, 'error');
+  } finally {
+    setCargando(false);
+  }
+};
+
 
   return (
     <div className="flex h-screen bg-gray-100 font-sans relative overflow-hidden">
@@ -307,6 +394,63 @@ const TeacherDashboard = () => {
                </div>
             </div>
 
+
+<section className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
+  <h3 className="text-lg font-bold text-gray-900 mb-5">
+    Información básica del curso
+  </h3>
+
+  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+    {[
+      { key: 'title', label: 'Título del curso' },
+      { key: 'category', label: 'Categoría' },
+      { key: 'price', label: 'Precio (MXN)', type: 'number' },
+      { key: 'image', label: 'URL de la portada', type: 'url' },
+      { key: 'partnerName', label: 'Instructor o institución' },
+      { key: 'type', label: 'Modalidad' }
+    ].map(({ key, label, type }) => (
+      <label key={key} className="block">
+        <span className="text-sm font-semibold text-gray-700">
+          {label}
+        </span>
+
+        <input
+          type={type || 'text'}
+          min={key === 'price' ? 0 : undefined}
+          step={key === 'price' ? '0.01' : undefined}
+          value={cursoEditando[key] ?? ''}
+          onChange={(e) =>
+            setCursoEditando(prev => ({
+              ...prev,
+              [key]: e.target.value
+            }))
+          }
+          className="mt-2 w-full rounded-lg border border-gray-300 px-4 py-3 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+        />
+      </label>
+    ))}
+
+    <label className="block md:col-span-2">
+      <span className="text-sm font-semibold text-gray-700">
+        Descripción
+      </span>
+
+      <textarea
+        rows={4}
+        value={cursoEditando.description || ''}
+        onChange={(e) =>
+          setCursoEditando(prev => ({
+            ...prev,
+            description: e.target.value
+          }))
+        }
+        className="mt-2 w-full rounded-lg border border-gray-300 px-4 py-3 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+      />
+    </label>
+  </div>
+</section>
+
+
             <div className="space-y-6">
               {cursoEditando.modulos.map((modulo, indexModulo) => (
                 <div key={indexModulo} className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
@@ -351,13 +495,13 @@ const TeacherDashboard = () => {
                             
                             <div className="w-full md:w-3/5 flex gap-4">
                               <div className="flex-1">
-                                <label className="text-xs font-bold text-gray-500 uppercase mb-1 block">ID de YouTube</label>
+                                <label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Video de YouTube o Vimeo</label>
                                 <input 
                                   type="text" 
                                   value={clase.videoId || ''} 
                                   onChange={(e) => actualizarClase(indexModulo, indexClase, 'videoId', e.target.value)}
                                   className="w-full border-b border-gray-200 focus:border-blue-500 outline-none pb-1 text-blue-600 text-sm font-mono"
-                                  placeholder="Ej: rbuYtrNUxg4"
+                                  placeholder="URL o ID del video"
                                 />
                               </div>
                               <div className="w-24 shrink-0">

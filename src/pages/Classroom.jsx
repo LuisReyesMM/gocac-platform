@@ -165,18 +165,88 @@ const Classroom = () => {
   }
   const curso100PorcientoTerminado = totalClasesDelCurso > 0 && clasesAprobadas.length >= totalClasesDelCurso;
 
-  const obtenerEnlaceSeguro = (url) => {
-    if (!url || typeof url !== 'string') return '';
+
+const obtenerEnlaceSeguro = (value) => {
+  if (typeof value !== 'string') return '';
+
+  const input = value.trim();
+
+  // ID numérico de Vimeo
+  if (/^\d{1,15}$/.test(input)) {
+    return `https://player.vimeo.com/video/${input}`;
+  }
+
+  // ID de YouTube
+  if (/^[A-Za-z0-9_-]{11}$/.test(input)) {
+    return `https://www.youtube-nocookie.com/embed/${input}`;
+  }
+
+  try {
+    const url = new URL(input);
+
+    if (!['https:', 'http:'].includes(url.protocol)) {
+      return '';
+    }
+
+    const host = url.hostname.toLowerCase();
     let videoId = '';
-    try {
-      const parsed = new URL(url);
-      if (parsed.hostname === 'www.youtube.com' || parsed.hostname === 'youtube.com') {
-        if (parsed.pathname === '/watch') videoId = parsed.searchParams.get('v') || '';
-        else if (parsed.pathname.startsWith('/embed/')) videoId = parsed.pathname.split('/')[2] || '';
-      } else if (parsed.hostname === 'youtu.be') videoId = parsed.pathname.slice(1).split('/')[0];
-    } catch { return ''; }
-    return /^[A-Za-z0-9_-]{11}$/.test(videoId) ? 'https://www.youtube-nocookie.com/embed/' + videoId : '';
-  };
+
+    // YouTube
+    if (
+      host === 'youtube.com' ||
+      host === 'www.youtube.com' ||
+      host === 'www.youtube-nocookie.com'
+    ) {
+      if (url.pathname === '/watch') {
+        videoId = url.searchParams.get('v') || '';
+      } else if (url.pathname.startsWith('/embed/')) {
+        videoId = url.pathname.split('/')[2] || '';
+      } else if (url.pathname.startsWith('/shorts/')) {
+        videoId = url.pathname.split('/')[2] || '';
+      }
+    } else if (host === 'youtu.be') {
+      videoId = url.pathname.split('/')[1] || '';
+    }
+
+    if (/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
+      return `https://www.youtube-nocookie.com/embed/${videoId}`;
+    }
+
+    // Vimeo
+    if (
+      host === 'vimeo.com' ||
+      host === 'www.vimeo.com' ||
+      host === 'player.vimeo.com'
+    ) {
+      const parts = url.pathname.split('/').filter(Boolean);
+
+      const vimeoId = parts[0] === 'video'
+        ? parts[1]
+        : parts[0];
+
+      if (/^\d{1,15}$/.test(vimeoId || '')) {
+        const playerUrl = new URL(
+          `https://player.vimeo.com/video/${vimeoId}`
+        );
+
+        const hash = url.searchParams.get('h') ||
+          (parts[0] !== 'video' ? parts[1] : '');
+
+        if (hash && /^[a-zA-Z0-9]+$/.test(hash)) {
+          playerUrl.searchParams.set('h', hash);
+        }
+
+        return playerUrl.href;
+      }
+    }
+
+    return '';
+
+  } catch {
+    return '';
+  }
+};
+
 
   if (cargando) return (
     <div className="h-screen flex flex-col items-center justify-center bg-gray-50 text-blue-600">
@@ -245,7 +315,7 @@ const Classroom = () => {
               <iframe 
                 key={claseActiva.titulo}
                 className="absolute top-0 left-0 w-full h-full"
-                src={obtenerEnlaceSeguro(claseActiva.video || 'https://www.youtube.com/embed/' + claseActiva.videoId)} 
+                src={obtenerEnlaceSeguro(claseActiva.videoId || claseActiva.video)}
                 title="Reproductor multimedia" 
                 allowFullScreen
               ></iframe>
