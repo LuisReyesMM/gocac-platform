@@ -370,24 +370,122 @@ app.get('/api/health', (req, res) => {
 // ==========================================
 // 1. RUTAS DE AUTENTICACIÓN (LOGIN Y REGISTRO)
 // ==========================================
+
 app.post('/api/auth/register', registerLimiter, async (req, res) => {
   try {
-    const { nombre, email, password, cargo, empresa } = req.body;
-    if (typeof nombre !== 'string' || !nombre.trim() || typeof email !== 'string' || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || typeof password !== 'string' || password.length < 8 || (cargo !== undefined && typeof cargo !== 'string') || (empresa !== undefined && typeof empresa !== 'string')) return res.status(400).json({ error: 'Datos inválidos; contraseña de al menos 8 caracteres' });
-    if (Buffer.byteLength(nombre) > 120 || Buffer.byteLength(email) > 254 || Buffer.byteLength(cargo || '') > 120 || Buffer.byteLength(empresa || '') > 160 || Buffer.byteLength(password) > 72) return res.status(400).json({ error: 'Uno o más campos exceden el tamaño permitido' });
-    const emailNormalizado = email.trim().toLowerCase();
-    let user = await User.findOne({ email: emailNormalizado });
-    if (user) return res.status(400).json({ error: 'Este correo ya se encuentra registrado en el sistema' });
+    const { nombre, email, password, cargo, empresa } = req.body || {};
 
-    user = new User({ nombre: nombre.trim(), email: emailNormalizado, password, cargo, empresa });
+    // Validar nombre
+    if (typeof nombre !== 'string' || !nombre.trim()) {
+      return res.status(400).json({
+        error: 'Ingresa tu nombre completo'
+      });
+    }
+
+    // Validar correo electrónico
+    if (
+      typeof email !== 'string' ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+    ) {
+      return res.status(400).json({
+        error: 'Ingresa un correo electrónico válido'
+      });
+    }
+
+    // Validar contraseña
+    if (
+      typeof password !== 'string' ||
+      password.length < 8
+    ) {
+      return res.status(400).json({
+        error: 'La contraseña debe tener al menos 8 caracteres'
+      });
+    }
+
+    // Validar información profesional
+    if (
+      (cargo !== undefined && typeof cargo !== 'string') ||
+      (empresa !== undefined && typeof empresa !== 'string')
+    ) {
+      return res.status(400).json({
+        error: 'Los datos profesionales no son válidos'
+      });
+    }
+
+    // Verificar límites de tamaño
+    if (
+      Buffer.byteLength(nombre) > 120 ||
+      Buffer.byteLength(email) > 254 ||
+      Buffer.byteLength(cargo || '') > 120 ||
+      Buffer.byteLength(empresa || '') > 160 ||
+      Buffer.byteLength(password) > 72
+    ) {
+      return res.status(400).json({
+        error: 'Uno o más campos exceden el tamaño permitido'
+      });
+    }
+
+    const emailNormalizado = email.trim().toLowerCase();
+
+    const existente = await User.findOne({
+      email: emailNormalizado
+    });
+
+    if (existente) {
+      return res.status(409).json({
+        error: 'Este correo ya se encuentra registrado en el sistema'
+      });
+    }
+
+    // El registro público siempre crea estudiantes
+    const user = new User({
+      nombre: nombre.trim(),
+      email: emailNormalizado,
+      password,
+      cargo: (cargo || '').trim(),
+      empresa: (empresa || '').trim(),
+      rol: 'alumno'
+    });
+
     await user.save();
 
-    const token = jwt.sign({ id: user._id, rol: user.rol }, process.env.JWT_SECRET, { expiresIn: '7d' });
-    res.status(201).json({ token, user: { id: user._id, nombre: user.nombre, email: user.email, rol: user.rol, cargo: user.cargo, empresa: user.empresa } });
+    const token = jwt.sign(
+      {
+        id: user._id,
+        rol: user.rol
+      },
+      process.env.JWT_SECRET,
+      {
+        expiresIn: '7d',
+        algorithm: 'HS256'
+      }
+    );
+
+    res.status(201).json({
+      token,
+      user: {
+        id: user._id,
+        nombre: user.nombre,
+        email: user.email,
+        rol: user.rol,
+        cargo: user.cargo,
+        empresa: user.empresa
+      }
+    });
+
   } catch (error) {
-    res.status(500).json({ error: 'Error interno al procesar el registro' });
+    if (error.code === 11000) {
+      return res.status(409).json({
+        error: 'Este correo ya se encuentra registrado en el sistema'
+      });
+    }
+
+    res.status(500).json({
+      error: 'Error interno al procesar el registro'
+    });
   }
 });
+
 
 app.post('/api/auth/login', loginLimiter, async (req, res) => {
   try {
